@@ -736,6 +736,35 @@ describe("runActionFunction", () => {
       );
     });
 
+    it("relay case: Reply-To carries the original sender, outer From is the forwarding mailbox", async () => {
+      const client = createMockEmailProvider();
+
+      await runActionFunction({
+        client,
+        email: {
+          ...email,
+          headers: {
+            ...email.headers,
+            from: "Relay <relay@example.test>",
+            "reply-to": "Customer <customer@example.test>",
+          },
+        },
+        action: {
+          id: "action-1",
+          type: ActionType.FORWARD,
+          to: "support@example.test",
+        },
+        emailAccount,
+        executedRule,
+        logger,
+      });
+
+      expect(client.forwardEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ replyTo: "customer@example.test" }),
+      );
+    });
+
     it("skips forwarding when every configured recipient is already on the message", async () => {
       const client = createMockEmailProvider();
 
