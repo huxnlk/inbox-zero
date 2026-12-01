@@ -436,7 +436,7 @@ const forward: ActionFunction<{
   const forwardArgs = {
     messageId: email.id,
     content: args.content ?? undefined,
-    replyTo: getOriginalRequesterAddress(email.headers),
+    replyTo: getOriginalRequesterAddress(email),
   };
 
   if (!toRecipients.length && !ccRecipients.length) {
