@@ -864,6 +864,7 @@ describe("forwardEmail", () => {
         bcc: "bcc@example.com",
         content: "Forwarding this",
         from: "Owner Name <owner@example.com>",
+        replyTo: "staff.one@example.test",
       },
       createTestLogger(),
     );
@@ -894,6 +895,7 @@ describe("forwardEmail", () => {
             },
           },
         ],
+        replyTo: [{ emailAddress: { address: "staff.one@example.test" } }],
         from: {
           emailAddress: {
             address: "owner@example.com",

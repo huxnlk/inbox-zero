@@ -1020,6 +1020,7 @@ export class OutlookProvider implements EmailProvider {
       bcc?: string;
       content?: string;
       from?: string;
+      replyTo?: string;
     },
   ): Promise<{ messageId: string }> {
     const result = await forwardEmail(

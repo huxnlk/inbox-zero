@@ -158,6 +158,7 @@ export async function forwardEmail(
     bcc?: string;
     content?: string;
     from?: string;
+    replyTo?: string;
   },
   logger: Logger,
 ) {
@@ -169,6 +170,7 @@ export async function forwardEmail(
   if (!toRecipients?.length) throw new Error("Recipient address is required");
   const ccRecipients = buildGraphRecipients(options.cc);
   const bccRecipients = buildGraphRecipients(options.bcc);
+  const replyToRecipients = buildGraphRecipients(options.replyTo);
 
   // Get the original message
   const originalMessage: Message = await withMicrosoftGraphRetry(
@@ -220,6 +222,7 @@ export async function forwardEmail(
           toRecipients,
           ...(ccRecipients ? { ccRecipients } : {}),
           ...(bccRecipients ? { bccRecipients } : {}),
+          ...(replyToRecipients ? { replyTo: replyToRecipients } : {}),
           ...(fromField ? { from: fromField } : {}),
           subject: forwardEmailSubject(message.headers.subject),
           body: {

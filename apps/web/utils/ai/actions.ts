@@ -22,6 +22,7 @@ import {
   isSameOrganization,
   splitRecipientList,
 } from "@/utils/email";
+import { getOriginalRequesterAddress } from "@/utils/email/original-requester";
 import { captureException, getErrorMessage } from "@/utils/error";
 import { env } from "@/env";
 import { ensureEmailSendingEnabled } from "@/utils/mail";
@@ -435,6 +436,7 @@ const forward: ActionFunction<{
   const forwardArgs = {
     messageId: email.id,
     content: args.content ?? undefined,
+    replyTo: getOriginalRequesterAddress(email.headers),
   };
 
   if (!toRecipients.length && !ccRecipients.length) {

@@ -707,6 +707,35 @@ describe("runActionFunction", () => {
       expect(result).toEqual({ sentMessageIds: ["sent-msg1"] });
     });
 
+    it("sets Reply-To to the original sender so the forwarder is not the requester", async () => {
+      const client = createMockEmailProvider();
+
+      await runActionFunction({
+        client,
+        email: {
+          ...email,
+          headers: {
+            ...email.headers,
+            from: "Staff One <staff.one@example.test>",
+            "reply-to": undefined,
+          },
+        },
+        action: {
+          id: "action-1",
+          type: ActionType.FORWARD,
+          to: "support@example.test",
+        },
+        emailAccount,
+        executedRule,
+        logger,
+      });
+
+      expect(client.forwardEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ replyTo: "staff.one@example.test" }),
+      );
+    });
+
     it("skips forwarding when every configured recipient is already on the message", async () => {
       const client = createMockEmailProvider();
 

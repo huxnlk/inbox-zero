@@ -265,6 +265,7 @@ export interface EmailProvider {
       bcc?: string;
       content?: string;
       from?: string;
+      replyTo?: string;
     },
   ): Promise<{ messageId: string }>;
   getAccessToken(): string;
