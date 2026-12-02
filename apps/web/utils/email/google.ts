@@ -1237,6 +1237,7 @@ export class GmailProvider implements EmailProvider {
       bcc?: string;
       content?: string;
       from?: string;
+      replyTo?: string;
     },
   ): Promise<{ messageId: string }> {
     const parsedMessage = await this.getMessage(email.id);
@@ -2197,6 +2198,13 @@ export class GmailProvider implements EmailProvider {
     _folderName: string,
   ): Promise<void> {
     this.logger.warn("Moving thread to folder is not supported for Gmail");
+  }
+
+  async moveMessagesToFolder(
+    _messageIds: string[],
+    _folderId: string,
+  ): Promise<void> {
+    this.logger.warn("Moving messages to folders is not supported for Gmail");
   }
 
   async getOrCreateFolderIdByName(_folderName: string): Promise<string> {
