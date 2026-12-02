@@ -1237,6 +1237,7 @@ export class GmailProvider implements EmailProvider {
       bcc?: string;
       content?: string;
       from?: string;
+      replyTo?: string;
     },
   ): Promise<{ messageId: string }> {
     const parsedMessage = await this.getMessage(email.id);

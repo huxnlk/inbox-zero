@@ -265,6 +265,7 @@ export async function forwardEmail(
     bcc?: string;
     content?: string;
     from?: string;
+    replyTo?: string;
   },
 ) {
   ensureEmailSendingEnabled();
@@ -309,6 +310,7 @@ export async function forwardEmail(
     from: options.from,
     cc: options.cc,
     bcc: options.bcc,
+    replyTo: options.replyTo,
     subject: forwardEmailSubject(message.headers.subject),
     messageText: forwardEmailText({ content: options.content ?? "", message }),
     messageHtml: forwardEmailHtml({ content: options.content ?? "", message }),
