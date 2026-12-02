@@ -379,3 +379,47 @@ describe("stripHtmlTagsForPlainText", () => {
     );
   });
 });
+
+describe("forwardEmail Reply-To (Gmail entry point, synthetic)", () => {
+  async function forwardRaw(replyTo?: string) {
+    const payload = {
+      mimeType: "text/plain",
+      headers: [
+        { name: "From", value: "Relay <relay@example.test>" },
+        { name: "To", value: "owner@example.test" },
+        { name: "Subject", value: "Question" },
+        { name: "Date", value: "Mon, 1 Dec 2026 00:00:00 +0000" },
+      ],
+      body: { data: Buffer.from("hello").toString("base64url") },
+    };
+    const message = parseMessage({
+      id: "original",
+      threadId: "original-thread",
+      payload,
+    });
+    const send = vi.fn().mockResolvedValue({ data: { id: "forwarded" } });
+    const gmail = {
+      users: {
+        messages: {
+          get: vi.fn().mockResolvedValue({ data: { payload } }),
+          send,
+        },
+      },
+    } as unknown as gmail_v1.Gmail;
+    await forwardEmail(gmail, message, { to: "support@example.test", replyTo });
+    return Buffer.from(
+      send.mock.calls[0][0].requestBody.raw,
+      "base64url",
+    ).toString("utf8");
+  }
+
+  it("relay case: sets Reply-To to the supplied original sender", async () => {
+    const raw = await forwardRaw("customer@example.test");
+    expect(raw).toMatch(/^Reply-To: customer@example\.test/m);
+  });
+
+  it("direct case without replyTo: no Reply-To header", async () => {
+    const raw = await forwardRaw(undefined);
+    expect(raw).not.toMatch(/^Reply-To:/im);
+  });
+});
