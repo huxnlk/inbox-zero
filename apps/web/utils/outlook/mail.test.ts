@@ -864,6 +864,7 @@ describe("forwardEmail", () => {
         bcc: "bcc@example.com",
         content: "Forwarding this",
         from: "Owner Name <owner@example.com>",
+        replyTo: "staff.one@example.test",
       },
       createTestLogger(),
     );
@@ -894,6 +895,7 @@ describe("forwardEmail", () => {
             },
           },
         ],
+        replyTo: [{ emailAddress: { address: "staff.one@example.test" } }],
         from: {
           emailAddress: {
             address: "owner@example.com",
@@ -959,6 +961,49 @@ describe("forwardEmail", () => {
     expect(content.body.content).toContain(
       'Cc: Carol &lt;<a href="mailto:carol@example.com">carol@example.com</a>&gt;<br>',
     );
+  });
+
+  it("omits replyTo on the Graph patch when none is supplied", async () => {
+    const updateDraft = vi.fn(async () => ({}));
+    const client = createMockOutlookClient((path) => {
+      if (path === "/me/messages/message-1") {
+        return {
+          get: vi.fn(
+            async () =>
+              ({
+                id: "message-1",
+                conversationId: "conversation-1",
+                subject: "S",
+                bodyPreview: "p",
+                body: { content: "<p>b</p>" },
+                from: { emailAddress: { address: "customer@example.test" } },
+                toRecipients: [],
+                receivedDateTime: "2025-02-06T22:35:00.000Z",
+              }) as Message,
+          ),
+        };
+      }
+      if (path === "/me/messages/message-1/createForward") {
+        return {
+          post: vi.fn(
+            async () =>
+              ({ id: "draft-1", conversationId: "conversation-1" }) as Message,
+          ),
+        };
+      }
+      if (path === "/me/messages/draft-1") return { patch: updateDraft };
+      if (path === "/me/messages/draft-1/send") return { post: vi.fn() };
+      throw new Error(`Unexpected API path: ${path}`);
+    });
+
+    await forwardEmail(
+      client,
+      { messageId: "message-1", to: "support@example.test" },
+      createTestLogger(),
+    );
+
+    expect(updateDraft).toHaveBeenCalledTimes(1);
+    expect(updateDraft.mock.calls[0][0]).not.toHaveProperty("replyTo");
   });
 });
 
