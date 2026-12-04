@@ -108,6 +108,42 @@ describe("executeAct", () => {
     expect(executedRule.actionItems[0].id).toBe("move");
   });
 
+  it("keeps the message visible when an earlier integration reports failure", async () => {
+    mockRunActionFunction.mockResolvedValueOnce({
+      success: false,
+      errorCode: "HANDOFF_FAILED",
+    });
+    const executedRule = {
+      ...baseExecutedRule,
+      actionItems: [
+        { id: "move", type: ActionType.MOVE_FOLDER },
+        { id: "handoff", type: ActionType.INTEGRATION },
+      ],
+    } as any;
+
+    const result = await executeAct({
+      client: mockClient,
+      executedRule,
+      message,
+      emailAccount,
+      logger,
+    });
+
+    expect(result).toBe(ExecutedRuleStatus.ERROR);
+    expect(mockRunActionFunction).toHaveBeenCalledTimes(1);
+    expect(mockRunActionFunction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: expect.objectContaining({ id: "handoff" }),
+      }),
+    );
+    expect(mockExecutedActionUpdate).toHaveBeenCalledWith({
+      where: { id: "move" },
+      data: expect.objectContaining({
+        executionStatus: "SKIPPED",
+      }),
+    });
+  });
+
   it("persists provider message IDs returned by sending actions", async () => {
     mockRunActionFunction.mockResolvedValueOnce({
       sentMessageIds: ["sent-message-1"],

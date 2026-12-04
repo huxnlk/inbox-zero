@@ -67,6 +67,19 @@ export async function executeAct({
   );
   for (const action of orderedActions) {
     try {
+      if (action.type === ActionType.MOVE_FOLDER && actionFailures.length > 0) {
+        log.info("Keeping message visible after an earlier action failed", {
+          actionId: action.id,
+        });
+        await persistExecutedActionOutcome({
+          actionId: action.id,
+          status: ExecutedActionStatus.SKIPPED,
+          error: null,
+          logger: log,
+        });
+        continue;
+      }
+
       if (
         shouldSkipAutomatedArchiveForSender({
           actionType: action.type,
