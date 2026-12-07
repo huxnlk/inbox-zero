@@ -7,6 +7,7 @@ import { handleOutboundReply } from "./outbound";
 import { cleanupThreadAIDrafts, trackSentDraftStatus } from "./draft-tracking";
 import { clearFollowUpLabel } from "@/utils/follow-up/labels";
 import { excludeRepliedSendersFromColdEmail } from "@/utils/cold-email/exclude-replied-sender";
+import { learnFromReplyToFiledThread } from "@/utils/rule/learn-from-reply";
 import { logReplyTrackerError } from "./error-logging";
 import {
   acquireOutboundMessageLock,
@@ -65,6 +66,21 @@ export async function handleOutboundMessage({
     logger.error("Error excluding replied sender from cold email blocker", {
       error,
     });
+    captureException(error, { emailAccountId: emailAccount.id });
+  }
+
+  // A reply in a thread a rule filed away teaches that rule. Best-effort: a
+  // failure only loses this one correction.
+  try {
+    await learnFromReplyToFiledThread({
+      emailAccountId: emailAccount.id,
+      userEmail: emailAccount.email,
+      message,
+      provider,
+      logger,
+    });
+  } catch (error) {
+    logger.error("Error learning from reply to a filed thread", { error });
     captureException(error, { emailAccountId: emailAccount.id });
   }
 

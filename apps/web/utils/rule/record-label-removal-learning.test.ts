@@ -92,6 +92,66 @@ describe("recordLabelRemovalLearning", () => {
     expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
+  it("learns an exclusion for a custom rule whose filing was put back in the Inbox twice", async () => {
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+
+    await recordLabelRemovalLearning({
+      ...removal,
+      systemType: null,
+      filingCorrected: true,
+    });
+
+    expect(saveClassificationFeedback).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "Sender@example.com",
+        ruleId: "rule-1",
+        exclude: true,
+        reason: "Filing corrected",
+        source: GroupItemSource.LABEL_REMOVED,
+      }),
+    );
+  });
+
+  it("records a custom rule's first return to the Inbox as feedback only", async () => {
+    await recordLabelRemovalLearning({
+      ...removal,
+      systemType: null,
+      filingCorrected: true,
+    });
+
+    expect(saveClassificationFeedback).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
+  it("does not learn from a custom rule's returns to the Inbox during a sweep", async () => {
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    prisma.classificationFeedback.count.mockResolvedValue(
+      BULK_LABEL_REMOVAL_THRESHOLD,
+    );
+
+    await recordLabelRemovalLearning({
+      ...removal,
+      systemType: null,
+      filingCorrected: true,
+    });
+
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
+  it("still never learns from conversation-status rules returned to the Inbox", async () => {
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+
+    await recordLabelRemovalLearning({
+      ...removal,
+      systemType: SystemType.TO_REPLY,
+      filingCorrected: true,
+    });
+
+    expect(saveClassificationFeedback).not.toHaveBeenCalled();
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
   it("removes a custom rule's inferred pattern even when saving feedback fails", async () => {
     const error = new Error("Feedback unavailable");
     vi.mocked(saveClassificationFeedback).mockRejectedValueOnce(error);

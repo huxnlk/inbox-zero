@@ -40,6 +40,11 @@ export async function learnFromOutlookLabelRemoval({
   const hasCurrentLabels = Array.isArray(message.labelIds);
   const currentLabels = new Set(message.labelIds || []);
   const currentFolderId = message.parentFolderId;
+  // A filed message that is back in the Inbox root was put back by a person:
+  // the clearest correction Outlook gives. Onward filing (FYI to a customer
+  // folder) never reaches here, because the webhook skips messages outside the
+  // Inbox and Sent Items.
+  const isInInboxRoot = currentLabels.has("INBOX");
 
   const executedRules = await prisma.executedRule.findMany({
     where: {
@@ -79,6 +84,7 @@ export async function learnFromOutlookLabelRemoval({
     string,
     {
       systemType: SystemType | null | undefined;
+      returnedToInbox: boolean;
     }
   >();
 
@@ -86,10 +92,13 @@ export async function learnFromOutlookLabelRemoval({
     const ruleId = executedRule.rule?.id;
     if (!ruleId) continue;
 
+    let returnedToInbox = false;
     const hasRemovedLabel = executedRule.actionItems.some((action) => {
       if (action.type === ActionType.MOVE_FOLDER) {
         if (!action.folderId || !currentFolderId) return false;
-        return action.folderId !== currentFolderId;
+        const moved = action.folderId !== currentFolderId;
+        if (moved && isInInboxRoot) returnedToInbox = true;
+        return moved;
       }
 
       if (!hasCurrentLabels) return false;
@@ -114,19 +123,22 @@ export async function learnFromOutlookLabelRemoval({
     });
 
     if (hasRemovedLabel) {
+      const earlier = removedRules.get(ruleId);
       removedRules.set(ruleId, {
         systemType: executedRule.rule?.systemType,
+        returnedToInbox: returnedToInbox || !!earlier?.returnedToInbox,
       });
     }
   }
 
   if (removedRules.size === 0) return;
 
-  for (const [ruleId, { systemType }] of removedRules) {
+  for (const [ruleId, { systemType, returnedToInbox }] of removedRules) {
     await recordLabelRemovalLearning({
       sender,
       ruleId,
       systemType,
+      filingCorrected: returnedToInbox,
       messageId: message.id,
       threadId: message.threadId,
       emailAccountId,

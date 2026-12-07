@@ -30,6 +30,7 @@ export async function recordLabelRemovalLearning({
   threadId,
   emailAccountId,
   isBulkRemoval,
+  filingCorrected,
   logger,
 }: {
   sender: string | null;
@@ -39,6 +40,10 @@ export async function recordLabelRemovalLearning({
   threadId: string;
   emailAccountId: string;
   isBulkRemoval?: boolean;
+  // The user undid this rule's filing: put the message back in the Inbox root,
+  // or replied to it. Unlike stripping a label, this says the rule should not
+  // have taken the message at all, so a custom rule may learn from it too.
+  filingCorrected?: boolean;
   logger: Logger;
 }) {
   if (!sender) {
@@ -76,7 +81,13 @@ export async function recordLabelRemovalLearning({
     logger,
   });
 
-  if (!systemType || !shouldLearnFromLabelRemoval(systemType)) return;
+  // A custom rule's removed label is a hint only. A custom rule's filing that
+  // the user undid is a correction, and a repeated one excludes the
+  // sender from that rule, the same as for a learnable system rule.
+  const learnsExclusion = systemType
+    ? shouldLearnFromLabelRemoval(systemType)
+    : !!filingCorrected;
+  if (!learnsExclusion) return;
 
   if (isBulkRemoval) {
     logger.info("Skipping exclusion: bulk label removal", { systemType });
@@ -139,7 +150,7 @@ export async function recordLabelRemovalLearning({
     logger,
     messageId,
     threadId,
-    reason: "Label removed",
+    reason: systemType ? "Label removed" : "Filing corrected",
     source: GroupItemSource.LABEL_REMOVED,
   });
 }

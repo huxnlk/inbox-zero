@@ -28,6 +28,9 @@ vi.mock("./error-logging", () => ({
 vi.mock("@/utils/follow-up/labels", () => ({
   clearFollowUpLabel: vi.fn(),
 }));
+vi.mock("@/utils/rule/learn-from-reply", () => ({
+  learnFromReplyToFiledThread: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock("@/utils/cold-email/exclude-replied-sender", () => ({
   excludeRepliedSendersFromColdEmail: vi.fn(),
 }));

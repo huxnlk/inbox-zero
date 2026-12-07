@@ -234,6 +234,73 @@ describe("learnFromOutlookLabelRemoval", () => {
     );
   });
 
+  it("learns a sender exclusion when a custom folder rule's filing is put back in the Inbox", async () => {
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      {
+        rule: { id: "rule-fyi", systemType: null },
+        actionItems: [
+          {
+            type: ActionType.MOVE_FOLDER,
+            folderId: "folder-fyi",
+            labelId: null,
+            label: null,
+          },
+        ],
+      },
+    ] as any);
+
+    await learnFromOutlookLabelRemoval({
+      message: getMockParsedMessage({
+        id: "message-123",
+        threadId: "thread-123",
+        labelIds: ["INBOX"],
+        parentFolderId: "inbox-folder-id",
+        headers: { from: "colleague@example.com" },
+      }),
+      emailAccountId: "email-account-123",
+      logger,
+    });
+
+    expect(saveLearnedPattern).toHaveBeenCalledWith(
+      expect.objectContaining({
+        from: "colleague@example.com",
+        ruleId: "rule-fyi",
+        exclude: true,
+        reason: "Filing corrected",
+      }),
+    );
+  });
+
+  it("does not learn an exclusion for a custom folder rule when the message is not in the Inbox root", async () => {
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      {
+        rule: { id: "rule-fyi", systemType: null },
+        actionItems: [
+          {
+            type: ActionType.MOVE_FOLDER,
+            folderId: "folder-fyi",
+            labelId: null,
+            label: null,
+          },
+        ],
+      },
+    ] as any);
+
+    await learnFromOutlookLabelRemoval({
+      message: getMockParsedMessage({
+        id: "message-123",
+        threadId: "thread-123",
+        labelIds: ["SENT"],
+        parentFolderId: "sent-folder-id",
+        headers: { from: "colleague@example.com" },
+      }),
+      emailAccountId: "email-account-123",
+      logger,
+    });
+
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
   it("does not learn when MOVE_FOLDER target still matches parent folder", async () => {
     vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
       {
