@@ -22,6 +22,7 @@ import {
   persistExecutedActionOutcome,
 } from "@/utils/ai/executed-action-outcome";
 import { isSendingActionType } from "@/utils/ai/sending-action";
+import { isInboxRemovingAction } from "@/utils/ai/inbox-removing-action";
 
 const MODULE = "ai-execute-act";
 
@@ -58,16 +59,18 @@ export async function executeAct({
 
   const actionFailures: ActionFailure[] = [];
 
-  // A folder move can change the provider message ID. Finish metadata writes
-  // against the original ID before moving the message.
+  // Finish handoffs before removing inbox visibility. Folder moves stay last
+  // because they can also change the provider message ID.
   const orderedActions = executedRule.actionItems.toSorted(
     (a, b) =>
+      Number(isInboxRemovingAction(a.type)) -
+        Number(isInboxRemovingAction(b.type)) ||
       Number(a.type === ActionType.MOVE_FOLDER) -
-      Number(b.type === ActionType.MOVE_FOLDER),
+        Number(b.type === ActionType.MOVE_FOLDER),
   );
   for (const action of orderedActions) {
     try {
-      if (action.type === ActionType.MOVE_FOLDER && actionFailures.length > 0) {
+      if (isInboxRemovingAction(action.type) && actionFailures.length > 0) {
         log.info("Keeping message visible after an earlier action failed", {
           actionId: action.id,
         });

@@ -88,7 +88,7 @@ describe("retryFailedRuleActions", () => {
 
     const status = await retry();
 
-    expect(ranActionIds()).toEqual(["archive", "mark-read"]);
+    expect(ranActionIds()).toEqual(["mark-read", "archive"]);
     expect(status).toBe(ExecutedRuleStatus.APPLIED);
     expect(mockExecutedRuleUpdate).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -114,13 +114,9 @@ describe("retryFailedRuleActions", () => {
 
     const status = await retry();
 
-    expect(ranActionIds()).toEqual(["archive"]);
+    expect(ranActionIds()).toEqual([]);
     expect(status).toBe(ExecutedRuleStatus.ERROR);
-    expect(mockExecutedRuleUpdate).toHaveBeenLastCalledWith(
-      expect.objectContaining({
-        data: { status: ExecutedRuleStatus.ERROR },
-      }),
-    );
+    expect(mockExecutedRuleUpdate).not.toHaveBeenCalled();
   });
 
   it("does nothing when only actions that are unsafe to repeat are left", async () => {
@@ -136,6 +132,24 @@ describe("retryFailedRuleActions", () => {
     expect(mockRunActionFunction).not.toHaveBeenCalled();
     expect(mockExecutedRuleUpdate).not.toHaveBeenCalled();
     expect(status).toBe(ExecutedRuleStatus.ERROR);
+  });
+
+  it.each([
+    ActionType.ARCHIVE,
+    ActionType.MOVE_FOLDER,
+    ActionType.MARK_SPAM,
+    ActionType.DELETE,
+  ])("does not retry %s while a failed integration is unresolved", async (type) => {
+    mockFindExecutedRule.mockResolvedValue(
+      buildExecutedRule([
+        action("handoff", ActionType.INTEGRATION, ExecutedActionStatus.FAILED),
+        action("removal", type, null),
+        action("star", ActionType.STAR, null),
+      ]),
+    );
+
+    expect(await retry()).toBe(ExecutedRuleStatus.ERROR);
+    expect(ranActionIds()).toEqual(["star"]);
   });
 
   it("creates a draft that never got created", async () => {
@@ -187,7 +201,7 @@ describe("retryFailedRuleActions", () => {
 
     const status = await retry({ skipDraftReplies: true });
 
-    expect(ranActionIds()).toEqual(["archive"]);
+    expect(ranActionIds()).toEqual([]);
     expect(status).toBe(ExecutedRuleStatus.ERROR);
   });
 

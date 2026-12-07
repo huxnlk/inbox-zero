@@ -11,6 +11,7 @@ import type { EmailProvider } from "@/utils/email/types";
 import type { Logger } from "@/utils/logger";
 import prisma from "@/utils/prisma";
 import type { ParsedMessage } from "@/utils/types";
+import { isInboxRemovingAction } from "@/utils/ai/inbox-removing-action";
 
 // Repeating these leaves the mailbox the same as running them once. Anything
 // that sends, notifies or calls out (sends, replies, forwards, messaging,
@@ -61,17 +62,28 @@ export async function retryFailedRuleActions({
       action.executionStatus === ExecutedActionStatus.FAILED,
   );
 
-  const actionsToRetry: ExecutedAction[] = [];
+  let actionsToRetry: ExecutedAction[] = [];
+  let hasUnresolvedAction = false;
   for (const action of unfinishedActions) {
     if (ACTIONS_SAFE_TO_REPEAT.has(action.type)) {
       actionsToRetry.push(action);
-    } else if (
-      action.type === ActionType.DRAFT_EMAIL &&
-      !skipDraftReplies &&
-      !(await hasDraftFromRuleInThread(executedRule))
-    ) {
-      actionsToRetry.push(action);
+    } else if (action.type === ActionType.DRAFT_EMAIL && !skipDraftReplies) {
+      // A persisted draft already fulfills this action; it is not an unresolved
+      // handoff and must not be created a second time.
+      if (!(await hasDraftFromRuleInThread(executedRule))) {
+        actionsToRetry.push(action);
+      }
+    } else {
+      hasUnresolvedAction = true;
     }
+  }
+
+  // executeAct sees only this subset. Do not lose failures omitted because
+  // retrying a send or external integration could duplicate its side effect.
+  if (hasUnresolvedAction) {
+    actionsToRetry = actionsToRetry.filter(
+      (action) => !isInboxRemovingAction(action.type),
+    );
   }
 
   if (actionsToRetry.length === 0) {
