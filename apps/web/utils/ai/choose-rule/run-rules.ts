@@ -15,6 +15,7 @@ import {
   type EmailAccountForDrafting,
 } from "@/utils/ai/choose-rule/choose-args";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
+import { isInboxRemovingAction } from "@/utils/ai/inbox-removing-action";
 import prisma from "@/utils/prisma";
 import { withPrismaRetry } from "@/utils/prisma-retry";
 import type {
@@ -241,7 +242,7 @@ export async function runRules({
     ];
   }
 
-  const executedRules: RunRulesResult[] = [];
+  const preparedRules: Awaited<ReturnType<typeof prepareMatchedRule>>[] = [];
   const queuedSenderPatternAnalyses = new Set<string>();
 
   for (const result of finalMatches) {
@@ -265,7 +266,7 @@ export async function runRules({
       });
     }
 
-    const executedRule = await executeMatchedRule(
+    const executedRule = await prepareMatchedRule(
       ruleToExecute,
       message,
       emailAccount,
@@ -280,17 +281,55 @@ export async function runRules({
       skipDraftReplies,
     );
 
-    executedRules.push({
-      ...executedRule,
-      selectionMetadata: results.selectionMetadata,
-      status:
-        executedRule.status ||
-        executedRule.executedRule?.status ||
-        ExecutedRuleStatus.APPLIED,
-    });
+    preparedRules.push(executedRule);
   }
 
-  return executedRules;
+  // Prepare every rule once, then finish every handoff before any rule removes
+  // inbox visibility. Sorting whole rules cannot handle mixed handoff/file rules.
+  let batchFailed = false;
+  let executionError: unknown;
+  const statuses = new Map<string, ExecutedRuleStatus>();
+  for (const removingFromInbox of [false, true]) {
+    for (const prepared of preparedRules) {
+      const execution = prepared.executedRule;
+      if (!execution || !("actionItems" in execution)) continue;
+      const actions = execution.actionItems.filter(
+        (action) => isInboxRemovingAction(action.type) === removingFromInbox,
+      );
+      if (!actions.length) continue;
+      try {
+        const status = await executeAct({
+          client: provider,
+          message,
+          emailAccount,
+          logger,
+          executedRule: { ...execution, actionItems: actions },
+          deferCompletion:
+            !removingFromInbox &&
+            actions.length !== execution.actionItems.length,
+          preserveInbox: removingFromInbox && batchFailed,
+        });
+        statuses.set(execution.id, status);
+        batchFailed ||= status === ExecutedRuleStatus.ERROR;
+      } catch (error) {
+        batchFailed = true;
+        executionError ??= error;
+        statuses.set(execution.id, ExecutedRuleStatus.ERROR);
+      }
+    }
+  }
+  if (executionError) throw executionError;
+
+  return preparedRules.map((executedRule) => ({
+    ...executedRule,
+    selectionMetadata: results.selectionMetadata,
+    status:
+      (executedRule.executedRule &&
+        statuses.get(executedRule.executedRule.id)) ||
+      executedRule.status ||
+      executedRule.executedRule?.status ||
+      ExecutedRuleStatus.APPLIED,
+  }));
 }
 
 function prepareRulesWithMetaRule(rules: RuleWithActions[]): {
@@ -380,7 +419,7 @@ export function ensureConversationRuleForAiCalendarMatch<
   ];
 }
 
-async function executeMatchedRule(
+async function prepareMatchedRule(
   rule: RuleWithActions,
   message: ParsedMessage,
   emailAccount: EmailAccountForDrafting,
@@ -639,20 +678,7 @@ async function executeMatchedRule(
       });
     }
 
-    // Execute immediate actions if any
-    if (immediateActions?.length > 0) {
-      finalStatus = await executeAct({
-        client,
-        emailAccount: {
-          email: emailAccount.email,
-          id: emailAccount.id,
-          userId: emailAccount.userId,
-        },
-        logger,
-        executedRule,
-        message,
-      });
-    } else if (!delayedActions?.length) {
+    if (!immediateActions?.length && !delayedActions?.length) {
       // No actions at all (neither immediate nor delayed), mark as applied
       await withPrismaRetry(
         () =>

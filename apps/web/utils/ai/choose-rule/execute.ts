@@ -42,12 +42,16 @@ export async function executeAct({
   emailAccount,
   message,
   logger,
+  deferCompletion = false,
+  preserveInbox = false,
 }: {
   client: EmailProvider;
   executedRule: ExecutedRuleWithActionItems;
   message: ParsedMessage;
   emailAccount: ActionExecutionEmailAccount;
   logger: Logger;
+  deferCompletion?: boolean;
+  preserveInbox?: boolean;
 }): Promise<ExecutedRuleStatus> {
   const log = logger.with({
     module: MODULE,
@@ -70,7 +74,10 @@ export async function executeAct({
   );
   for (const action of orderedActions) {
     try {
-      if (isInboxRemovingAction(action.type) && actionFailures.length > 0) {
+      if (
+        isInboxRemovingAction(action.type) &&
+        (preserveInbox || actionFailures.length > 0)
+      ) {
         log.info("Keeping message visible after an earlier action failed", {
           actionId: action.id,
         });
@@ -198,13 +205,15 @@ export async function executeAct({
     }
   }
 
-  if (actionFailures.length > 0) {
+  if (preserveInbox || actionFailures.length > 0) {
     await updateExecutedRuleOrThrow({
       log,
       executedRuleId: executedRule.id,
       data: {
         status: ExecutedRuleStatus.ERROR,
-        reason: buildFailureReason(executedRule.reason, actionFailures),
+        reason: preserveInbox
+          ? `${executedRule.reason || "Rule matched"}; Inbox removal withheld because another action in the matched batch failed`
+          : buildFailureReason(executedRule.reason, actionFailures),
       },
     });
     log.warn("ExecutedRule status updated to ERROR due to action failures", {
@@ -215,6 +224,8 @@ export async function executeAct({
     });
     return ExecutedRuleStatus.ERROR;
   }
+
+  if (deferCompletion) return ExecutedRuleStatus.APPLYING;
 
   await updateExecutedRuleOrThrow({
     log,
