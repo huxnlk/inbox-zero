@@ -284,9 +284,33 @@ export async function runRules({
     preparedRules.push(executedRule);
   }
 
+  // Persist the whole batch before any scheduled callback can inspect its
+  // prerequisites. Publishing during preparation would expose a partial batch.
+  for (const prepared of preparedRules) {
+    if (!prepared.executedRule || !prepared.delayedActions?.length) continue;
+    await cancelScheduledActions({
+      emailAccountId: emailAccount.id,
+      messageId: message.id,
+      threadId: message.threadId,
+      ruleId: prepared.rule.id,
+      reason: "Superseded by new rule execution",
+    });
+    await scheduleDelayedActions({
+      executedRuleId: prepared.executedRule.id,
+      actionItems: prepared.delayedActions,
+      messageId: message.id,
+      threadId: message.threadId,
+      emailAccountId: emailAccount.id,
+    });
+  }
+
   // Prepare every rule once, then finish every handoff before any rule removes
   // inbox visibility. Sorting whole rules cannot handle mixed handoff/file rules.
-  let batchFailed = false;
+  let batchFailed = preparedRules.some((prepared) =>
+    prepared.delayedActions?.some(
+      (action) => !isInboxRemovingAction(action.type),
+    ),
+  );
   let executionError: unknown;
   const statuses = new Map<string, ExecutedRuleStatus>();
   for (const removingFromInbox of [false, true]) {
@@ -320,16 +344,18 @@ export async function runRules({
   }
   if (executionError) throw executionError;
 
-  return preparedRules.map((executedRule) => ({
-    ...executedRule,
-    selectionMetadata: results.selectionMetadata,
-    status:
-      (executedRule.executedRule &&
-        statuses.get(executedRule.executedRule.id)) ||
-      executedRule.status ||
-      executedRule.executedRule?.status ||
-      ExecutedRuleStatus.APPLIED,
-  }));
+  return preparedRules.map(
+    ({ delayedActions: _delayedActions, ...executedRule }) => ({
+      ...executedRule,
+      selectionMetadata: results.selectionMetadata,
+      status:
+        (executedRule.executedRule &&
+          statuses.get(executedRule.executedRule.id)) ||
+        executedRule.status ||
+        executedRule.executedRule?.status ||
+        ExecutedRuleStatus.APPLIED,
+    }),
+  );
 }
 
 function prepareRulesWithMetaRule(rules: RuleWithActions[]): {
@@ -498,6 +524,7 @@ async function prepareMatchedRule(
     return {
       rule,
       actionItems: [],
+      delayedActions: [],
       executedRule,
       reason: reasonToUse,
       status: ExecutedRuleStatus.SKIPPED,
@@ -520,6 +547,7 @@ async function prepareMatchedRule(
     return {
       rule,
       actionItems,
+      delayedActions,
       executedRule: null,
       reason,
       matchReasons,
@@ -660,24 +688,6 @@ async function prepareMatchedRule(
   let finalStatus: ExecutedRuleStatus | undefined;
 
   if (executedRule) {
-    if (delayedActions?.length > 0) {
-      // Cancels existing scheduled actions to avoid duplicates
-      await cancelScheduledActions({
-        emailAccountId: emailAccount.id,
-        messageId: message.id,
-        threadId: message.threadId,
-        ruleId: rule.id,
-        reason: "Superseded by new rule execution",
-      });
-      await scheduleDelayedActions({
-        executedRuleId: executedRule.id,
-        actionItems: delayedActions,
-        messageId: message.id,
-        threadId: message.threadId,
-        emailAccountId: emailAccount.id,
-      });
-    }
-
     if (!immediateActions?.length && !delayedActions?.length) {
       // No actions at all (neither immediate nor delayed), mark as applied
       await withPrismaRetry(
@@ -697,6 +707,7 @@ async function prepareMatchedRule(
   return {
     rule,
     actionItems,
+    delayedActions,
     executedRule,
     reason,
     matchReasons,

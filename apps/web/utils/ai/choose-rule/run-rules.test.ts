@@ -35,6 +35,7 @@ import { determineConversationStatus } from "@/utils/reply-tracker/handle-conver
 import { isDraftReplyActionType } from "@/utils/actions/draft-reply";
 import { createMockEmailProvider } from "@/utils/__mocks__/email-provider";
 import { sendColdEmailNotification } from "@/utils/cold-email/send-notification";
+import { scheduleDelayedActions } from "@/utils/scheduled-actions/scheduler";
 
 vi.mock("@/utils/cold-email/send-notification", () => ({
   sendColdEmailNotification: vi.fn(),
@@ -2166,6 +2167,34 @@ describe("matched-rule batch visibility", () => {
   }, 60_000);
 
   afterEach(() => vi.mocked(executeAct).mockReset());
+
+  it("withholds immediate filing while a matched delayed send is unfinished", async () => {
+    const provider = createMockEmailProvider();
+    const send = createRule("delayed-send", null, [
+      getAction({ type: ActionType.SEND_EMAIL, delayInMinutes: 5 }),
+    ]);
+    const filing = createRule("immediate-filing", null, [
+      getAction({ type: ActionType.ARCHIVE }),
+    ]);
+    const batch = [send, filing];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    const result = await runRulesWithDefaults({ rules: batch, provider });
+    expect(provider.archiveThread).not.toHaveBeenCalled();
+    expect(result.find((entry) => entry.rule?.id === filing.id)?.status).toBe(
+      ExecutedRuleStatus.ERROR,
+    );
+    expect(scheduleDelayedActions).toHaveBeenCalledOnce();
+    expect(
+      prisma.executedRule.create.mock.invocationCallOrder.at(-1),
+    ).toBeLessThan(
+      vi.mocked(scheduleDelayedActions).mock.invocationCallOrder[0],
+    );
+  });
 
   it.each([
     ActionType.ARCHIVE,
