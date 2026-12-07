@@ -125,6 +125,9 @@ export async function recordLabelRemovalLearning({
       sender: sender.toLowerCase(),
       eventType: ClassificationFeedbackEventType.LABEL_REMOVED,
       messageId: { not: messageId },
+      // A corrected filing must recur in another conversation: two replies in
+      // one thread are one correction.
+      ...(filingCorrected && { threadId: { not: threadId } }),
       createdAt: { lt: windowStart },
     },
     select: { id: true },

@@ -21,7 +21,8 @@ const reply = {
   id: "reply-1",
   threadId: "thread-1",
   internalDate: String(sentAt.getTime()),
-};
+  headers: { subject: "RE: Site visit" },
+} as any;
 
 function provider(from = "Jay Reddy <jreddy@example.com>") {
   return {
@@ -63,7 +64,10 @@ describe("learnFromReplyToFiledThread", () => {
           emailAccountId: "account-1",
           threadId: "thread-1",
           messageId: { not: "reply-1" },
-          createdAt: { lte: sentAt },
+          createdAt: {
+            lte: sentAt,
+            gte: new Date("2026-11-30T05:00:00Z"),
+          },
         }),
         orderBy: { createdAt: "desc" },
       }),
@@ -105,6 +109,19 @@ describe("learnFromReplyToFiledThread", () => {
       emailAccountId: "account-1",
       userEmail: "robbie@example.com",
       message: reply,
+      provider: provider(),
+      logger,
+    });
+
+    expect(prisma.executedRule.findFirst).not.toHaveBeenCalled();
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+
+  it("ignores a forward of the filed message", async () => {
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: { ...reply, headers: { subject: "FW: Site visit" } },
       provider: provider(),
       logger,
     });

@@ -12,6 +12,11 @@ import prisma from "@/utils/prisma";
 import { recordLabelRemovalLearning } from "@/utils/rule/record-label-removal-learning";
 import type { ParsedMessage } from "@/utils/types";
 
+// A reply long after the filing says nothing about whether the filing was right
+// when it happened.
+export const REPLY_CORRECTION_WINDOW_DAYS = 7;
+const FORWARD_SUBJECT = /^\s*(fw|fwd)\s*:/i;
+
 /**
  * Replying in a thread whose latest incoming message a rule filed away says the
  * filing was wrong: the message needed the user. It teaches the same lesson as
@@ -28,11 +33,15 @@ export async function learnFromReplyToFiledThread({
 }: {
   emailAccountId: string;
   userEmail: string;
-  message: Pick<ParsedMessage, "id" | "threadId" | "internalDate">;
+  message: Pick<ParsedMessage, "id" | "threadId" | "internalDate" | "headers">;
   provider: Pick<EmailProvider, "getMessage">;
   logger: Logger;
 }) {
   if (!message.threadId) return;
+
+  // Forwarding a filed message (an FYI item on to Mae) is handling it, not
+  // saying it should have stayed in the Inbox.
+  if (FORWARD_SUBJECT.test(message.headers?.subject || "")) return;
 
   // Mail a rule sent on the user's behalf (a forward) is not the user acting.
   if (
@@ -56,7 +65,12 @@ export async function learnFromReplyToFiledThread({
       threadId: message.threadId,
       messageId: { not: message.id },
       status: ExecutedRuleStatus.APPLIED,
-      createdAt: { lte: sentAt },
+      createdAt: {
+        lte: sentAt,
+        gte: new Date(
+          sentAt.getTime() - REPLY_CORRECTION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+        ),
+      },
       ruleId: { not: null },
       actionItems: {
         some: {

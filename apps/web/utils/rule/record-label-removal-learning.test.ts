@@ -111,6 +111,13 @@ describe("recordLabelRemovalLearning", () => {
         source: GroupItemSource.LABEL_REMOVED,
       }),
     );
+    expect(prisma.classificationFeedback.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          threadId: { not: removal.threadId },
+        }),
+      }),
+    );
   });
 
   it("records a custom rule's first return to the Inbox as feedback only", async () => {
