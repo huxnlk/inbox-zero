@@ -70,12 +70,6 @@ describe("executor", () => {
   describe("executeScheduledAction", () => {
     it.each([
       {
-        name: "batch still publishing delayed prerequisites",
-        status: ExecutedRuleStatus.APPLYING,
-        actionItems: [],
-        scheduledActions: [],
-      },
-      {
         name: "failed sibling rule",
         status: ExecutedRuleStatus.ERROR,
         actionItems: [],

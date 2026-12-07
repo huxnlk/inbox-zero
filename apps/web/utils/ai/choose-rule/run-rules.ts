@@ -286,18 +286,29 @@ export async function runRules({
 
   // Persist the whole batch before any scheduled callback can inspect its
   // prerequisites. Publishing during preparation would expose a partial batch.
-  for (const prepared of preparedRules) {
-    if (!prepared.executedRule || !prepared.delayedActions?.length) continue;
+  const delayedRules = preparedRules.flatMap((prepared) =>
+    prepared.executedRule && prepared.delayedActions?.length
+      ? [
+          {
+            executedRuleId: prepared.executedRule.id,
+            ruleId: prepared.rule.id,
+            actionItems: prepared.delayedActions,
+          },
+        ]
+      : [],
+  );
+  for (const prepared of delayedRules) {
     await cancelScheduledActions({
       emailAccountId: emailAccount.id,
       messageId: message.id,
       threadId: message.threadId,
-      ruleId: prepared.rule.id,
+      ruleId: prepared.ruleId,
       reason: "Superseded by new rule execution",
     });
+  }
+  if (delayedRules.length) {
     await scheduleDelayedActions({
-      executedRuleId: prepared.executedRule.id,
-      actionItems: prepared.delayedActions,
+      rules: delayedRules,
       messageId: message.id,
       threadId: message.threadId,
       emailAccountId: emailAccount.id,
