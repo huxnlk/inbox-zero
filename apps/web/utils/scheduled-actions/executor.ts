@@ -22,6 +22,8 @@ import {
   persistExecutedActionOutcome,
 } from "@/utils/ai/executed-action-outcome";
 import { isSendingActionType } from "@/utils/ai/sending-action";
+import { isInboxRemovingAction } from "@/utils/ai/inbox-removing-action";
+import { assertInboxRemovalPrerequisites } from "@/utils/ai/inbox-removal-prerequisites";
 
 const MODULE = "scheduled-actions-executor";
 
@@ -43,6 +45,9 @@ export async function executeScheduledAction(
   log.info("Executing scheduled action");
 
   try {
+    if (isInboxRemovingAction(scheduledAction.actionType)) {
+      await assertInboxRemovalPrerequisites(scheduledAction.executedRuleId);
+    }
     const emailAccount = await getEmailAccountWithAiAndTokens({
       emailAccountId: scheduledAction.emailAccountId,
     });
@@ -369,8 +374,11 @@ export async function checkAndCompleteExecutedRule(
     });
 
     if (failedActions > 0) {
-      await prisma.executedRule.update({
-        where: { id: executedRuleId },
+      await prisma.executedRule.updateMany({
+        where: {
+          id: executedRuleId,
+          status: { not: ExecutedRuleStatus.ERROR },
+        },
         data: {
           status: ExecutedRuleStatus.ERROR,
           reason: "One or more scheduled actions failed",
@@ -382,10 +390,18 @@ export async function checkAndCompleteExecutedRule(
         failedActions,
       });
     } else {
-      await prisma.executedRule.update({
-        where: { id: executedRuleId },
+      const completed = await prisma.executedRule.updateMany({
+        where: {
+          id: executedRuleId,
+          status: { not: ExecutedRuleStatus.ERROR },
+        },
         data: { status: ExecutedRuleStatus.APPLIED },
       });
+
+      if (completed.count === 0) {
+        log.info("Retained existing ExecutedRule error", { executedRuleId });
+        return;
+      }
 
       log.info("Completed ExecutedRule - all scheduled actions finished", {
         executedRuleId,

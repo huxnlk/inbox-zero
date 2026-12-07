@@ -20,7 +20,7 @@ function getQstashClient() {
   return new Client({ token: env.QSTASH_TOKEN });
 }
 
-export async function createScheduledAction({
+function persistScheduledAction({
   executedRuleId,
   actionItem,
   messageId,
@@ -35,139 +35,98 @@ export async function createScheduledAction({
   emailAccountId: string;
   scheduledFor: Date;
 }) {
-  if (!canActionBeDelayed(actionItem.type)) {
+  if (!canActionBeDelayed(actionItem.type))
     throw new Error(
       `Action type ${actionItem.type} is not supported for delayed execution`,
     );
-  }
-
-  if (actionItem.delayInMinutes == null || actionItem.delayInMinutes <= 0) {
+  if (actionItem.delayInMinutes == null || actionItem.delayInMinutes <= 0)
     throw new Error(
       `Invalid delayInMinutes: ${actionItem.delayInMinutes}. Must be a positive number.`,
     );
-  }
-
-  try {
-    const scheduledAction = await prisma.scheduledAction.create({
-      data: {
-        executedRuleId,
-        actionType: actionItem.type,
-        messageId,
-        threadId,
-        emailAccountId,
-        scheduledFor,
-        status: ScheduledActionStatus.PENDING,
-        // Store ActionItem data for later execution
-        label: actionItem.label,
-        labelId: actionItem.labelId,
-        subject: actionItem.subject,
-        content: actionItem.content,
-        to: actionItem.to,
-        cc: actionItem.cc,
-        bcc: actionItem.bcc,
-        url: actionItem.url,
-        folderName: actionItem.folderName,
-        folderId: actionItem.folderId,
-        staticAttachments: actionItem.staticAttachments ?? undefined,
-        selectedAttachments: actionItem.selectedAttachments ?? undefined,
-      },
-    });
-
-    const payload: ScheduledActionPayload = {
-      scheduledActionId: scheduledAction.id,
-    };
-
-    const deduplicationId = `scheduled-action-${scheduledAction.id}`;
-
-    const scheduledId = await scheduleMessage({
-      payload,
-      delayInMinutes: actionItem.delayInMinutes,
-      deduplicationId,
-    });
-
-    if (scheduledId) {
-      await prisma.scheduledAction.update({
-        where: { id: scheduledAction.id },
-        data: {
-          scheduledId,
-          schedulingStatus: "SCHEDULED" as const,
-        },
-      });
-    }
-
-    logger.info("Created scheduled action", {
-      scheduledActionId: scheduledAction.id,
-      actionType: actionItem.type,
-      scheduledFor,
-      messageId,
-      threadId,
-      deduplicationId,
-    });
-
-    return scheduledAction;
-  } catch (error) {
-    logger.error("Failed to create QStash scheduled action", {
-      error,
+  return prisma.scheduledAction.create({
+    data: {
       executedRuleId,
       actionType: actionItem.type,
-      messageId,
-      threadId,
-    });
-    throw error;
-  }
-}
-
-export async function scheduleDelayedActions({
-  executedRuleId,
-  actionItems,
-  messageId,
-  threadId,
-  emailAccountId,
-}: {
-  executedRuleId: string;
-  actionItems: ActionItem[];
-  messageId: string;
-  threadId: string;
-  emailAccountId: string;
-}) {
-  const delayedActions = actionItems.filter(
-    (item) =>
-      item.delayInMinutes != null &&
-      item.delayInMinutes > 0 &&
-      canActionBeDelayed(item.type),
-  );
-
-  if (!delayedActions?.length) {
-    return [];
-  }
-
-  const scheduledActions = [];
-
-  for (const actionItem of delayedActions) {
-    const scheduledFor = addMinutes(new Date(), actionItem.delayInMinutes!);
-
-    const scheduledAction = await createScheduledAction({
-      executedRuleId,
-      actionItem,
       messageId,
       threadId,
       emailAccountId,
       scheduledFor,
+      status: ScheduledActionStatus.PENDING,
+      label: actionItem.label,
+      labelId: actionItem.labelId,
+      subject: actionItem.subject,
+      content: actionItem.content,
+      to: actionItem.to,
+      cc: actionItem.cc,
+      bcc: actionItem.bcc,
+      url: actionItem.url,
+      folderName: actionItem.folderName,
+      folderId: actionItem.folderId,
+      staticAttachments: actionItem.staticAttachments ?? undefined,
+      selectedAttachments: actionItem.selectedAttachments ?? undefined,
+    },
+  });
+}
+
+async function publishScheduledAction(
+  scheduledAction: Awaited<ReturnType<typeof persistScheduledAction>>,
+) {
+  const scheduledId = await scheduleMessage({
+    payload: { scheduledActionId: scheduledAction.id },
+    scheduledFor: scheduledAction.scheduledFor,
+    deduplicationId: `scheduled-action-${scheduledAction.id}`,
+  });
+  if (scheduledId)
+    await prisma.scheduledAction.update({
+      where: { id: scheduledAction.id },
+      data: { scheduledId, schedulingStatus: "SCHEDULED" },
     });
+}
 
-    scheduledActions.push(scheduledAction);
-  }
-
-  logger.info("Scheduled delayed actions with QStash", {
+export async function scheduleDelayedActions({
+  rules,
+  messageId,
+  threadId,
+  emailAccountId,
+}: {
+  rules: { executedRuleId: string; actionItems: ActionItem[] }[];
+  messageId: string;
+  threadId: string;
+  emailAccountId: string;
+}) {
+  const now = new Date();
+  const intents = rules.flatMap(({ executedRuleId, actionItems }) =>
+    actionItems
+      .filter(
+        (item) =>
+          item.delayInMinutes != null &&
+          item.delayInMinutes > 0 &&
+          canActionBeDelayed(item.type),
+      )
+      .map((actionItem) => ({
+        executedRuleId,
+        actionItem,
+        messageId,
+        threadId,
+        emailAccountId,
+        scheduledFor: addMinutes(now, actionItem.delayInMinutes!),
+      })),
+  );
+  if (!intents.length) return [];
+  // Atomic persistence prevents both QStash callbacks and the independent cron
+  // fallback from seeing a filing intent without its sibling prerequisites.
+  const scheduledActions = await prisma.$transaction(
+    intents.map(persistScheduledAction),
+  );
+  for (const scheduledAction of scheduledActions)
+    await publishScheduledAction(scheduledAction);
+  logger.info("Scheduled delayed batch actions", {
     count: scheduledActions.length,
-    executedRuleId,
     messageId,
     threadId,
   });
-
   return scheduledActions;
 }
-
 export async function cancelScheduledActions({
   emailAccountId,
   messageId,
@@ -259,15 +218,15 @@ export async function cancelScheduledActions({
 
 async function scheduleMessage({
   payload,
-  delayInMinutes,
+  scheduledFor,
   deduplicationId,
 }: {
   payload: ScheduledActionPayload;
-  delayInMinutes: number;
+  scheduledFor: Date;
   deduplicationId: string;
 }) {
   const client = getQstashClient();
-  const notBefore = getUnixTime(addMinutes(new Date(), delayInMinutes));
+  const notBefore = getUnixTime(scheduledFor);
 
   try {
     if (client) {
@@ -291,7 +250,7 @@ async function scheduleMessage({
         scheduledActionId: payload.scheduledActionId,
         scheduledId: messageId,
         notBefore,
-        delayInMinutes,
+        scheduledFor,
         deduplicationId,
       });
 

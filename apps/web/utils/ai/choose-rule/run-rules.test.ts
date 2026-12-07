@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { CONVERSATION_TRACKING_META_RULE_ID } from "@/utils/reply-tracker/conversation-status-config";
 import {
   ensureConversationRuleContinuity,
@@ -33,6 +33,19 @@ import { getActionItemsWithAiArgs } from "@/utils/ai/choose-rule/choose-args";
 import { executeAct } from "@/utils/ai/choose-rule/execute";
 import { determineConversationStatus } from "@/utils/reply-tracker/handle-conversation-status";
 import { isDraftReplyActionType } from "@/utils/actions/draft-reply";
+import { createMockEmailProvider } from "@/utils/__mocks__/email-provider";
+import { sendColdEmailNotification } from "@/utils/cold-email/send-notification";
+import { scheduleDelayedActions } from "@/utils/scheduled-actions/scheduler";
+
+vi.mock("@/utils/cold-email/send-notification", () => ({
+  sendColdEmailNotification: vi.fn(),
+}));
+vi.mock("@/utils/ai/choose-rule/analyze-sender-pattern", () => ({
+  analyzeSenderPattern: vi.fn(),
+}));
+vi.mock("@/utils/delete-email-action", () => ({
+  isDeleteEmailActionEnabled: () => true,
+}));
 
 const logger = createTestLogger();
 
@@ -894,7 +907,15 @@ describe("runRules draft attribution persistence", () => {
     ]);
     prisma.executedRule.findFirst.mockResolvedValue(null);
     vi.mocked(getActionItemsWithAiArgs).mockResolvedValue(labelRule.actions);
-    const createSpy = mockExecutedRuleCreate({ rule: labelRule });
+    const createSpy = mockExecutedRuleCreate({
+      rule: labelRule,
+      actionItems: labelRule.actions,
+    });
+    createSpy.mockResolvedValueOnce({
+      id: "skipped-draft",
+      status: ExecutedRuleStatus.SKIPPED,
+      actionItems: [],
+    } as never);
     vi.mocked(executeAct).mockResolvedValueOnce(ExecutedRuleStatus.APPLIED);
 
     const results = await runRulesWithDefaults({
@@ -2122,3 +2143,215 @@ function getRunRulesMessage(
     ...messageOverrides,
   } as any;
 }
+
+describe("matched-rule batch visibility", () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    const real = await vi.importActual<typeof import("./execute")>("./execute");
+    vi.mocked(executeAct).mockImplementation(real.executeAct);
+    prisma.executedRule.findFirst.mockResolvedValue(null);
+    vi.mocked(getActionItemsWithAiArgs).mockImplementation(
+      async ({ selectedRule }) => selectedRule.actions,
+    );
+    prisma.executedRule.create.mockImplementation(
+      async ({ data }) =>
+        ({
+          ...data,
+          id: data.rule!.connect!.id!,
+          ruleId: data.rule!.connect!.id!,
+          actionItems: (data.actionItems!.createMany!.data as Action[]).map(
+            (action) => ({ ...action, id: action.id || action.type }),
+          ),
+        }) as never,
+    );
+  }, 60_000);
+
+  afterEach(() => vi.mocked(executeAct).mockReset());
+
+  it("submits delayed filing and mixed sibling prerequisites as one scheduler batch", async () => {
+    const provider = createMockEmailProvider();
+    const filing = createRule("delayed-filing", null, [
+      getAction({ type: ActionType.ARCHIVE, delayInMinutes: 1 }),
+    ]);
+    const mixed = createRule("mixed-delayed", null, [
+      getAction({ type: ActionType.STAR }),
+      getAction({ type: ActionType.SEND_EMAIL, delayInMinutes: 1 }),
+    ]);
+    const batch = [filing, mixed];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    await runRulesWithDefaults({ rules: batch, provider });
+    expect(provider.starMessage).toHaveBeenCalledOnce();
+    expect(scheduleDelayedActions).toHaveBeenCalledOnce();
+    expect(scheduleDelayedActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rules: [
+          expect.objectContaining({
+            executedRuleId: filing.id,
+            actionItems: [
+              expect.objectContaining({ type: ActionType.ARCHIVE }),
+            ],
+          }),
+          expect.objectContaining({
+            executedRuleId: mixed.id,
+            actionItems: [
+              expect.objectContaining({ type: ActionType.SEND_EMAIL }),
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("withholds immediate filing while a matched delayed send is unfinished", async () => {
+    const provider = createMockEmailProvider();
+    const send = createRule("delayed-send", null, [
+      getAction({ type: ActionType.SEND_EMAIL, delayInMinutes: 5 }),
+    ]);
+    const filing = createRule("immediate-filing", null, [
+      getAction({ type: ActionType.ARCHIVE }),
+    ]);
+    const batch = [send, filing];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    const result = await runRulesWithDefaults({ rules: batch, provider });
+    expect(provider.archiveThread).not.toHaveBeenCalled();
+    expect(result.find((entry) => entry.rule?.id === filing.id)?.status).toBe(
+      ExecutedRuleStatus.ERROR,
+    );
+    expect(scheduleDelayedActions).toHaveBeenCalledOnce();
+    expect(
+      prisma.executedRule.create.mock.invocationCallOrder.at(-1),
+    ).toBeLessThan(
+      vi.mocked(scheduleDelayedActions).mock.invocationCallOrder[0],
+    );
+  });
+
+  it.each([
+    ActionType.ARCHIVE,
+    ActionType.MOVE_FOLDER,
+    ActionType.MARK_SPAM,
+    ActionType.DELETE,
+  ])("keeps %s pending when a separate matched handoff fails", async (type) => {
+    const provider = createMockEmailProvider();
+    const handoff = createRule("handoff", null, [
+      getAction({ type: ActionType.NOTIFY_SENDER }),
+    ]);
+    const filing = createRule("filing", null, [
+      getAction({ type, folderId: "destination" }),
+    ]);
+    const metadata = createRule("metadata", null, [
+      getAction({ type: ActionType.STAR }),
+    ]);
+    const batch = [filing, handoff, metadata];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    vi.mocked(sendColdEmailNotification).mockResolvedValue({
+      success: false,
+      error: "unavailable",
+    });
+    const result = await runRulesWithDefaults({
+      rules: batch,
+      provider,
+      message: getRunRulesMessage({
+        headers: { from: "external@example.org" },
+      }),
+    });
+    expect(provider.starMessage).toHaveBeenCalledOnce();
+    expect(
+      [
+        provider.archiveThread,
+        provider.moveMessagesToFolder,
+        provider.markSpam,
+        provider.trashThread,
+      ].reduce((count, fn) => count + vi.mocked(fn).mock.calls.length, 0),
+    ).toBe(0);
+    expect(result.find((entry) => entry.rule?.id === filing.id)?.status).toBe(
+      ExecutedRuleStatus.ERROR,
+    );
+  });
+
+  it.each(
+    [
+      ActionType.ARCHIVE,
+      ActionType.MOVE_FOLDER,
+      ActionType.MARK_SPAM,
+      ActionType.DELETE,
+    ].flatMap((type) =>
+      (["reported", "thrown", "success"] as const).flatMap((mode) =>
+        [true, false].map((mixedFirst) => ({ type, mode, mixedFirst })),
+      ),
+    ),
+  )("$type, $mode, mixed first: $mixedFirst", async ({
+    type,
+    mode,
+    mixedFirst,
+  }) => {
+    const provider = createMockEmailProvider();
+    const mixed = createRule("mixed", null, [
+      getAction({ type: ActionType.NOTIFY_SENDER }),
+      getAction({ type, folderId: "destination" }),
+    ]);
+    const failed = createRule("failed", null, [
+      getAction({ type: ActionType.NOTIFY_SENDER }),
+    ]);
+    const metadata = createRule("metadata", null, [
+      getAction({ type: ActionType.STAR }),
+    ]);
+    const batch = mixedFirst
+      ? [mixed, failed, metadata]
+      : [failed, metadata, mixed];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    vi.mocked(sendColdEmailNotification)
+      .mockResolvedValueOnce({ success: true })
+      .mockImplementationOnce(async () => {
+        if (mode === "thrown") throw new Error("unavailable");
+        return mode === "reported"
+          ? { success: false, error: "unavailable" }
+          : { success: true };
+      });
+    const execution = runRulesWithDefaults({
+      rules: batch,
+      provider,
+      message: getRunRulesMessage({
+        headers: { from: "external@example.org" },
+      }),
+    });
+    if (mode === "thrown")
+      await expect(execution).rejects.toThrow("unavailable");
+    else {
+      const result = await execution;
+      expect(result.find((entry) => entry.rule?.id === "mixed")?.status).toBe(
+        mode === "success"
+          ? ExecutedRuleStatus.APPLIED
+          : ExecutedRuleStatus.ERROR,
+      );
+    }
+    expect(sendColdEmailNotification).toHaveBeenCalledTimes(2);
+    expect(provider.starMessage).toHaveBeenCalledOnce();
+    const hidingCalls = [
+      provider.archiveThread,
+      provider.moveMessagesToFolder,
+      provider.markSpam,
+      provider.trashThread,
+    ].reduce((count, fn) => count + vi.mocked(fn).mock.calls.length, 0);
+    expect(hidingCalls).toBe(mode === "success" ? 1 : 0);
+  });
+});

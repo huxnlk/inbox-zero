@@ -51,9 +51,170 @@ describe("executor", () => {
       mockEmailAccount as any,
     );
     vi.mocked(runActionFunction).mockResolvedValue(undefined);
+    mockExecutedRuleFind();
+    prisma.executedRule.updateMany.mockResolvedValue({ count: 1 });
+    prisma.executedRule.findMany.mockResolvedValue([
+      {
+        status: ExecutedRuleStatus.APPLYING,
+        actionItems: [],
+        scheduledActions: [
+          {
+            actionType: ActionType.ARCHIVE,
+            status: ScheduledActionStatus.EXECUTING,
+          },
+        ],
+      },
+    ] as never);
   });
 
   describe("executeScheduledAction", () => {
+    it.each([
+      {
+        name: "failed sibling rule",
+        status: ExecutedRuleStatus.ERROR,
+        actionItems: [],
+        scheduledActions: [],
+      },
+      {
+        name: "unfinished immediate handoff",
+        status: ExecutedRuleStatus.APPLYING,
+        actionItems: [{ type: ActionType.INTEGRATION, executionStatus: null }],
+        scheduledActions: [],
+      },
+      {
+        name: "failed immediate handoff",
+        status: ExecutedRuleStatus.APPLYING,
+        actionItems: [
+          {
+            type: ActionType.INTEGRATION,
+            executionStatus: ExecutedActionStatus.FAILED,
+          },
+        ],
+        scheduledActions: [],
+      },
+      {
+        name: "pending delayed send",
+        status: ExecutedRuleStatus.APPLYING,
+        actionItems: [],
+        scheduledActions: [
+          {
+            actionType: ActionType.SEND_EMAIL,
+            status: ScheduledActionStatus.PENDING,
+          },
+        ],
+      },
+      {
+        name: "executing delayed send",
+        status: ExecutedRuleStatus.APPLYING,
+        actionItems: [],
+        scheduledActions: [
+          {
+            actionType: ActionType.SEND_EMAIL,
+            status: ScheduledActionStatus.EXECUTING,
+          },
+        ],
+      },
+      {
+        name: "failed delayed send",
+        status: ExecutedRuleStatus.ERROR,
+        actionItems: [],
+        scheduledActions: [
+          {
+            actionType: ActionType.SEND_EMAIL,
+            status: ScheduledActionStatus.FAILED,
+          },
+        ],
+      },
+    ])("fails delayed removal explicitly for $name", async (batchRule) => {
+      mockExecutedRuleFind();
+      mockExecutedActionCreate();
+      mockCompletionCounts({ pendingActions: 0, failedActions: 1 });
+      prisma.executedRule.findMany.mockResolvedValue([batchRule] as never);
+      const result = await executeScheduledAction(
+        mockScheduledAction,
+        await getMockEmailProvider(),
+        logger,
+      );
+      expect(result.success).toBe(false);
+      expect(runActionFunction).not.toHaveBeenCalled();
+      expect(prisma.scheduledAction.update).toHaveBeenCalledWith({
+        where: { id: mockScheduledAction.id },
+        data: { status: ScheduledActionStatus.FAILED },
+      });
+      expectExecutedRuleStatus(
+        ExecutedRuleStatus.ERROR,
+        failedScheduledActionReason,
+      );
+      expect(prisma.executedRule.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: { status: ExecutedRuleStatus.APPLIED },
+        }),
+      );
+    });
+
+    it("does not clear an immediate parent error when a nonhiding delayed action completes", async () => {
+      mockExecutedRuleFind();
+      mockExecutedActionCreate({ type: ActionType.STAR });
+      mockCompletionCounts({ pendingActions: 0, failedActions: 0 });
+      const result = await executeScheduledAction(
+        { ...mockScheduledAction, actionType: ActionType.STAR },
+        await getMockEmailProvider(),
+        logger,
+      );
+      expect(result.success).toBe(true);
+      expect(prisma.executedRule.findMany).not.toHaveBeenCalled();
+      expect(prisma.executedRule.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: mockScheduledAction.executedRuleId,
+          status: { not: ExecutedRuleStatus.ERROR },
+        },
+        data: { status: ExecutedRuleStatus.APPLIED },
+      });
+    });
+
+    it.each([
+      ActionType.ARCHIVE,
+      ActionType.MOVE_FOLDER,
+      ActionType.DELETE,
+      ActionType.MARK_SPAM,
+    ])("permits delayed %s only after persisted batch prerequisites complete", async (actionType) => {
+      mockExecutedRuleFind();
+      mockExecutedActionCreate({ type: actionType });
+      mockCompletionCounts({ pendingActions: 0, failedActions: 0 });
+      prisma.executedRule.findMany.mockResolvedValue([
+        {
+          status: ExecutedRuleStatus.APPLYING,
+          actionItems: [
+            {
+              type: ActionType.INTEGRATION,
+              executionStatus: ExecutedActionStatus.SUCCEEDED,
+            },
+          ],
+          scheduledActions: [
+            {
+              actionType: ActionType.SEND_EMAIL,
+              status: ScheduledActionStatus.COMPLETED,
+            },
+            { actionType, status: ScheduledActionStatus.EXECUTING },
+          ],
+        },
+      ] as never);
+      const result = await executeScheduledAction(
+        { ...mockScheduledAction, actionType },
+        await getMockEmailProvider(),
+        logger,
+      );
+      expect(result.success).toBe(true);
+      expect(runActionFunction).toHaveBeenCalledOnce();
+      expect(prisma.executedRule.findMany).toHaveBeenCalledWith({
+        where: {
+          emailAccountId: "account-123",
+          messageId: "msg-123",
+          createdAt: expect.any(Date),
+        },
+        include: { actionItems: true, scheduledActions: true },
+      });
+    });
     it("preserves the provider link when executing a delayed action", async () => {
       mockScheduledActionUpdate(ScheduledActionStatus.COMPLETED);
       mockExecutedActionCreate();
@@ -625,8 +786,8 @@ function mockExecutedRuleUpdate(
 }
 
 function expectExecutedRuleStatus(status: ExecutedRuleStatus, reason?: string) {
-  expect(prisma.executedRule.update).toHaveBeenCalledWith({
-    where: { id: "rule-123" },
+  expect(prisma.executedRule.updateMany).toHaveBeenCalledWith({
+    where: { id: "rule-123", status: { not: ExecutedRuleStatus.ERROR } },
     data: reason ? { status, reason } : { status },
   });
 }

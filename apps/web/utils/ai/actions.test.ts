@@ -3,9 +3,11 @@ import {
   ActionType,
   AttachmentSourceType,
   MessagingMessageStatus,
+  ExecutedRuleStatus,
 } from "@/generated/prisma/enums";
 import { createMockEmailProvider } from "@/utils/__mocks__/email-provider";
 import { runActionFunction } from "@/utils/ai/actions";
+import { executeAct } from "@/utils/ai/choose-rule/execute";
 import {
   resolveDraftAttachments,
   selectDraftAttachmentsForRule,
@@ -91,6 +93,9 @@ vi.mock("@/utils/prisma", () => ({
     executedAction: {
       update: vi.fn().mockResolvedValue({}),
     },
+    executedRule: {
+      update: vi.fn().mockResolvedValue({}),
+    },
     mcpConnection: {
       findFirst: vi.fn().mockResolvedValue({ id: "connection-1" }),
     },
@@ -125,6 +130,7 @@ describe("runActionFunction", () => {
     vi.clearAllMocks();
     mockEnv.protectedLabelIds = undefined;
     mockEnv.inboxOnly = false;
+    vi.mocked(sendColdEmailNotification).mockResolvedValue({ success: true });
     vi.mocked(prisma.executedAction.update).mockResolvedValue({});
     vi.mocked(getMessagingRuleNotificationResult).mockResolvedValue({
       delivered: true,
@@ -133,6 +139,96 @@ describe("runActionFunction", () => {
     vi.mocked(sendMessagingRuleNotification).mockResolvedValue(true);
     vi.mocked(handlePreviousDraftDeletion).mockResolvedValue({
       shouldCreateDraft: true,
+    });
+  });
+
+  describe("rule execution keeps failed handoffs in the inbox", () => {
+    const removingTypes = [
+      ActionType.ARCHIVE,
+      ActionType.MOVE_FOLDER,
+      ActionType.MARK_SPAM,
+      ActionType.DELETE,
+    ];
+
+    describe.each(removingTypes)("%s", (type) => {
+      it.each([
+        ["removal first", true, "reported"],
+        ["removal last", false, "reported"],
+        ["removal first", true, "thrown"],
+        ["removal last", false, "thrown"],
+        ["removal first", true, "success"],
+        ["removal last", false, "success"],
+      ] as const)("%s (%s), outcome %s", async (_order, removalFirst, mode) => {
+        const client = createMockEmailProvider();
+        const hideCalls = [
+          client.archiveThread,
+          client.moveMessagesToFolder,
+          client.markSpam,
+          client.trashThread,
+        ];
+        // Exercise executeAct and the real action dispatcher. Only the external
+        // notification service and provider are replaced at their boundaries.
+        vi.mocked(sendColdEmailNotification).mockImplementation(async () => {
+          for (const hide of hideCalls) expect(hide).not.toHaveBeenCalled();
+          if (mode === "thrown") throw new Error("notification unavailable");
+          return mode === "reported"
+            ? { success: false, error: "notification unavailable" }
+            : { success: true };
+        });
+        const removal = { id: "removal", type, folderId: "destination" };
+        const handoff = {
+          id: "handoff",
+          type: ActionType.NOTIFY_SENDER,
+          content: "Notification",
+        };
+        const executedRule = {
+          id: "execution-visibility",
+          ruleId: "rule-visibility",
+          threadId: email.threadId,
+          messageId: email.id,
+          emailAccountId: emailAccount.id,
+          automated: true,
+          reason: "Rule matched",
+          status: ExecutedRuleStatus.APPLYING,
+          createdAt: new Date("2026-01-01T12:00:00Z"),
+          updatedAt: new Date("2026-01-01T12:00:00Z"),
+          actionItems: removalFirst ? [removal, handoff] : [handoff, removal],
+        } as Parameters<typeof executeAct>[0]["executedRule"];
+        const execution = executeAct({
+          client,
+          executedRule,
+          message: {
+            ...email,
+            headers: { ...email.headers, from: "sender@example.org" },
+          },
+          emailAccount,
+          logger,
+        });
+        if (mode === "thrown") {
+          await expect(execution).rejects.toThrow("notification unavailable");
+        } else {
+          await expect(execution).resolves.toBe(
+            mode === "success"
+              ? ExecutedRuleStatus.APPLIED
+              : ExecutedRuleStatus.ERROR,
+          );
+        }
+        expect(sendColdEmailNotification).toHaveBeenCalledOnce();
+        expect(
+          hideCalls.reduce(
+            (count, hide) => count + vi.mocked(hide).mock.calls.length,
+            0,
+          ),
+        ).toBe(mode === "success" ? 1 : 0);
+        if (mode === "reported") {
+          expect(prisma.executedAction.update).toHaveBeenCalledWith(
+            expect.objectContaining({
+              where: { id: "removal" },
+              data: expect.objectContaining({ executionStatus: "SKIPPED" }),
+            }),
+          );
+        }
+      });
     });
   });
 
