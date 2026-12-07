@@ -2168,6 +2168,45 @@ describe("matched-rule batch visibility", () => {
 
   afterEach(() => vi.mocked(executeAct).mockReset());
 
+  it("submits delayed filing and mixed sibling prerequisites as one scheduler batch", async () => {
+    const provider = createMockEmailProvider();
+    const filing = createRule("delayed-filing", null, [
+      getAction({ type: ActionType.ARCHIVE, delayInMinutes: 1 }),
+    ]);
+    const mixed = createRule("mixed-delayed", null, [
+      getAction({ type: ActionType.STAR }),
+      getAction({ type: ActionType.SEND_EMAIL, delayInMinutes: 1 }),
+    ]);
+    const batch = [filing, mixed];
+    mockMatchingRules(
+      batch.map((rule) => ({
+        rule,
+        matchReasons: [{ type: ConditionType.STATIC }],
+      })),
+    );
+    await runRulesWithDefaults({ rules: batch, provider });
+    expect(provider.starMessage).toHaveBeenCalledOnce();
+    expect(scheduleDelayedActions).toHaveBeenCalledOnce();
+    expect(scheduleDelayedActions).toHaveBeenCalledWith(
+      expect.objectContaining({
+        rules: [
+          expect.objectContaining({
+            executedRuleId: filing.id,
+            actionItems: [
+              expect.objectContaining({ type: ActionType.ARCHIVE }),
+            ],
+          }),
+          expect.objectContaining({
+            executedRuleId: mixed.id,
+            actionItems: [
+              expect.objectContaining({ type: ActionType.SEND_EMAIL }),
+            ],
+          }),
+        ],
+      }),
+    );
+  });
+
   it("withholds immediate filing while a matched delayed send is unfinished", async () => {
     const provider = createMockEmailProvider();
     const send = createRule("delayed-send", null, [

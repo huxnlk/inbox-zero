@@ -25,9 +25,6 @@ export async function assertInboxRemovalPrerequisites(executedRuleId: string) {
   for (const rule of batch) {
     if (
       rule.status === ExecutedRuleStatus.ERROR ||
-      (rule.status === ExecutedRuleStatus.APPLYING &&
-        rule.actionItems.length === 0 &&
-        rule.scheduledActions.length === 0) ||
       rule.actionItems.some(
         (action) =>
           !isInboxRemovingAction(action.type) &&
