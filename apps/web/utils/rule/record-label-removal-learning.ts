@@ -1,7 +1,10 @@
 import { subMinutes } from "date-fns/subMinutes";
+import { addMinutes } from "date-fns/addMinutes";
+import type { Prisma } from "@/generated/prisma/client";
 import {
   ClassificationFeedbackEventType,
   GroupItemSource,
+  GroupItemType,
   type SystemType,
 } from "@/generated/prisma/enums";
 import type { Logger } from "@/utils/logger";
@@ -89,28 +92,34 @@ export async function recordLabelRemovalLearning({
     : !!filingCorrected;
   if (!learnsExclusion) return;
 
-  if (isBulkRemoval) {
-    logger.info("Skipping exclusion: bulk label removal", { systemType });
-    return;
-  }
-
   const windowStart = subMinutes(
+    feedback.createdAt,
+    BULK_LABEL_REMOVAL_WINDOW_MINUTES,
+  );
+  const windowEnd = addMinutes(
     feedback.createdAt,
     BULK_LABEL_REMOVAL_WINDOW_MINUTES,
   );
 
   // Gmail history pages and Outlook change notifications can both split one
   // sweep across many webhook calls, so also look at what was recorded recently.
+  const recentRemovalsWhere = {
+    emailAccountId,
+    ruleId,
+    eventType: ClassificationFeedbackEventType.LABEL_REMOVED,
+    createdAt: { gte: windowStart, lte: windowEnd },
+  } satisfies Prisma.ClassificationFeedbackWhereInput;
   const recentRemovals = await prisma.classificationFeedback.count({
-    where: {
-      emailAccountId,
-      ruleId,
-      eventType: ClassificationFeedbackEventType.LABEL_REMOVED,
-      createdAt: { gte: windowStart },
-    },
+    where: recentRemovalsWhere,
   });
 
-  if (recentRemovals >= BULK_LABEL_REMOVAL_THRESHOLD) {
+  if (isBulkRemoval || recentRemovals >= BULK_LABEL_REMOVAL_THRESHOLD) {
+    await retractSweepExclusions({
+      emailAccountId,
+      ruleId,
+      feedback,
+      windowStart,
+    });
     logger.info("Skipping exclusion: recent removals look like a sweep", {
       systemType,
       recentRemovals,
@@ -156,6 +165,20 @@ export async function recordLabelRemovalLearning({
     reason: systemType ? "Label removed" : "Filing corrected",
     source: GroupItemSource.LABEL_REMOVED,
   });
+
+  // Another handler can identify the sweep while this save is in flight.
+  if (
+    (await prisma.classificationFeedback.count({
+      where: recentRemovalsWhere,
+    })) >= BULK_LABEL_REMOVAL_THRESHOLD
+  ) {
+    await retractSweepExclusions({
+      emailAccountId,
+      ruleId,
+      feedback,
+      windowStart,
+    });
+  }
 }
 
 export function getBulkRemovedLabelIds(
@@ -184,4 +207,44 @@ export function getBulkRemovedLabelIds(
       )
       .map(([labelId]) => labelId),
   );
+}
+
+async function retractSweepExclusions({
+  emailAccountId,
+  ruleId,
+  feedback,
+  windowStart,
+}: {
+  emailAccountId: string;
+  ruleId: string;
+  feedback: { createdAt: Date };
+  windowStart: Date;
+}) {
+  // Bound retries to this sweep, and never retract user-authored or old patterns.
+  const createdAt = {
+    gte: windowStart,
+    lte: addMinutes(feedback.createdAt, BULK_LABEL_REMOVAL_WINDOW_MINUTES),
+  };
+  const removals = await prisma.classificationFeedback.findMany({
+    where: {
+      emailAccountId,
+      ruleId,
+      eventType: ClassificationFeedbackEventType.LABEL_REMOVED,
+      createdAt,
+    },
+    select: { messageId: true },
+  });
+  if (!removals.length) return;
+
+  await prisma.groupItem.deleteMany({
+    where: {
+      group: { emailAccountId, rule: { is: { id: ruleId } } },
+      source: GroupItemSource.LABEL_REMOVED,
+      type: GroupItemType.FROM,
+      exclude: true,
+      messageId: { in: removals.map(({ messageId }) => messageId) },
+      // The causative feedback is bounded above; an in-flight save may finish later.
+      createdAt: { gte: windowStart },
+    },
+  });
 }

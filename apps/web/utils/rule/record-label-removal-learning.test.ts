@@ -52,6 +52,7 @@ describe("recordLabelRemovalLearning", () => {
     vi.clearAllMocks();
     prisma.classificationFeedback.count.mockResolvedValue(1);
     prisma.classificationFeedback.findFirst.mockResolvedValue(null);
+    prisma.classificationFeedback.findMany.mockResolvedValue([]);
   });
 
   it("skips when sender is missing", async () => {
@@ -193,7 +194,10 @@ describe("recordLabelRemovalLearning", () => {
     expect(prisma.classificationFeedback.count).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          createdAt: { gte: windowStart },
+          createdAt: {
+            gte: windowStart,
+            lte: new Date("2026-01-01T12:15:00Z"),
+          },
         }),
       }),
     );
@@ -284,6 +288,136 @@ describe("recordLabelRemovalLearning", () => {
 
     expect(saveClassificationFeedback).toHaveBeenCalledTimes(1);
     expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
+  it("retracts an exclusion learned before a split sweep reached its threshold", async () => {
+    let learned = false;
+    let count = 1;
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    prisma.classificationFeedback.findMany.mockResolvedValue([
+      { messageId: removal.messageId },
+    ] as never);
+    vi.mocked(saveLearnedPattern).mockImplementation(async () => {
+      learned = true;
+    });
+    prisma.groupItem.deleteMany.mockImplementation(async () => {
+      learned = false;
+      return { count: 1 };
+    });
+
+    await recordLabelRemovalLearning(removal);
+    expect(learned).toBe(true);
+    count = BULK_LABEL_REMOVAL_THRESHOLD;
+    await recordLabelRemovalLearning({ ...removal, messageId: "sweep-last" });
+
+    expect(learned).toBe(false);
+  });
+
+  it("reconciles an early save that completes after another handler detects a sweep", async () => {
+    let learned = false;
+    let count = 1;
+    let releaseSave!: () => void;
+    let markSaveStarted!: () => void;
+    const saveStarted = new Promise<void>((resolve) => {
+      markSaveStarted = resolve;
+    });
+    const heldSave = new Promise<void>((resolve) => {
+      releaseSave = resolve;
+    });
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    prisma.classificationFeedback.findMany.mockResolvedValue([
+      { messageId: removal.messageId },
+    ] as never);
+    vi.mocked(saveLearnedPattern).mockImplementation(async () => {
+      markSaveStarted();
+      await heldSave;
+      learned = true;
+    });
+    prisma.groupItem.deleteMany.mockImplementation(async () => {
+      learned = false;
+      return { count: 1 };
+    });
+
+    const earlyHandler = recordLabelRemovalLearning(removal);
+    await saveStarted;
+    count = BULK_LABEL_REMOVAL_THRESHOLD;
+    await recordLabelRemovalLearning({ ...removal, messageId: "sweep-last" });
+    releaseSave();
+    await earlyHandler;
+
+    expect(learned).toBe(false);
+  });
+
+  it("reconciles explicit bulk corrections with account, rule, provenance and time bounds", async () => {
+    prisma.classificationFeedback.findMany.mockResolvedValue([
+      { messageId: removal.messageId },
+    ] as never);
+    prisma.groupItem.deleteMany.mockResolvedValue({ count: 1 });
+
+    await recordLabelRemovalLearning({ ...removal, isBulkRemoval: true });
+
+    expect(prisma.groupItem.deleteMany).toHaveBeenCalledWith({
+      where: {
+        group: {
+          emailAccountId: removal.emailAccountId,
+          rule: { is: { id: removal.ruleId } },
+        },
+        source: GroupItemSource.LABEL_REMOVED,
+        type: "FROM",
+        exclude: true,
+        messageId: { in: [removal.messageId] },
+        createdAt: { gte: new Date("2026-01-01T11:45:00Z") },
+      },
+    });
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
+
+  it("retracts a causative exclusion whose save finishes beyond the sweep window", async () => {
+    const lateSaveAt = new Date("2026-01-01T12:30:00Z");
+    let count = 1;
+    let learned = false;
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    prisma.classificationFeedback.findMany.mockResolvedValue([
+      { messageId: removal.messageId },
+    ] as never);
+    vi.mocked(saveLearnedPattern).mockImplementation(async () => {
+      count = BULK_LABEL_REMOVAL_THRESHOLD;
+      learned = true;
+    });
+    prisma.groupItem.deleteMany.mockImplementation(async (args) => {
+      const bounds = args?.where?.createdAt as { gte: Date; lte?: Date };
+      if (
+        lateSaveAt >= bounds.gte &&
+        (!bounds.lte || lateSaveAt <= bounds.lte)
+      ) {
+        learned = false;
+      }
+      return { count: learned ? 0 : 1 };
+    });
+
+    await recordLabelRemovalLearning(removal);
+
+    expect(learned).toBe(false);
+  });
+
+  it("does not count unrelated future corrections when retrying valid old learning", async () => {
+    const laterUnrelatedAt = new Date("2026-01-02T12:00:00Z");
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    prisma.classificationFeedback.count.mockImplementation(async (args) => {
+      const bounds = args?.where?.createdAt as { gte: Date; lte?: Date };
+      return bounds.lte && laterUnrelatedAt > bounds.lte
+        ? 1
+        : BULK_LABEL_REMOVAL_THRESHOLD;
+    });
+    vi.mocked(saveLearnedPattern).mockResolvedValue(undefined);
+
+    await recordLabelRemovalLearning(removal);
+
+    expect(saveLearnedPattern).toHaveBeenCalledTimes(1);
+    expect(prisma.groupItem.deleteMany).not.toHaveBeenCalled();
   });
 });
 
