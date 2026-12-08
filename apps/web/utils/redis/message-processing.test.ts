@@ -14,6 +14,7 @@ vi.mock("node:crypto", () => ({
 vi.mock("@/utils/redis", () => ({
   redis: {
     set: vi.fn(),
+    get: vi.fn(),
     eval: vi.fn(),
   },
 }));
@@ -21,6 +22,9 @@ vi.mock("@/utils/redis", () => ({
 describe("message-processing redis locks", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(redis.set).mockReset();
+    vi.mocked(redis.eval).mockReset();
+    vi.mocked(redis.get).mockReset().mockResolvedValue(null);
   });
 
   it("releases only its own lock on any failure and preserves the error if Redis fails", async () => {
@@ -63,18 +67,32 @@ describe("message-processing redis locks", () => {
     expect(currentToken).toBe("replacement-owner");
   });
 
-  it("keeps successful messages deduped", async () => {
-    vi.mocked(redis.set).mockResolvedValueOnce("OK").mockResolvedValue(null);
+  it("distinguishes completed processing from an active owner on replay", async () => {
+    let value: string | null = null;
+    vi.mocked(redis.set).mockImplementation(async (_key, token) => {
+      if (value !== null) return null;
+      value = String(token);
+      return "OK";
+    });
+    vi.mocked(redis.get).mockImplementation(async () => value);
+    vi.mocked(redis.eval).mockImplementation(async (_script, _keys, args) => {
+      if (value !== args[0]) return 0;
+      value = String(args[1]);
+      expect(args[2]).toBe("300");
+      return 1;
+    });
     const process = vi.fn().mockResolvedValue(undefined);
     const key = { userEmail: "user@example.com", messageId: "message-1" };
     expect(await withMessageProcessingLock(key, process)).toEqual({
       skipped: false,
     });
+    expect(value).toBe("processed");
     expect(await withMessageProcessingLock(key, process)).toEqual({
       skipped: true,
+      completed: true,
     });
     expect(process).toHaveBeenCalledTimes(1);
-    expect(redis.eval).not.toHaveBeenCalled();
+    expect(redis.eval).toHaveBeenCalledTimes(1);
   });
 
   it("skips a concurrent run while processing is still in progress", async () => {
@@ -85,10 +103,29 @@ describe("message-processing redis locks", () => {
     const concurrent = vi.fn();
     expect(await withMessageProcessingLock(key, concurrent)).toEqual({
       skipped: true,
+      completed: false,
     });
     expect(concurrent).not.toHaveBeenCalled();
     resolve();
     await first;
+  });
+
+  it("does not replace a newer owner when successful processing outlives its lease", async () => {
+    vi.mocked(redis.set).mockResolvedValue("OK");
+    let current = "lock-uuid";
+    vi.mocked(redis.eval).mockImplementation(async (_script, _keys, args) => {
+      if (current !== args[0]) return 0;
+      current = String(args[1]);
+      return 1;
+    });
+    await withMessageProcessingLock(
+      { userEmail: "user@example.com", messageId: "message-1" },
+      async () => {
+        current = "new-owner";
+      },
+    );
+    expect(current).toBe("new-owner");
+    expect(redis.eval).toHaveBeenCalledTimes(1);
   });
 
   it("acquires an outbound message lock and returns its token", async () => {

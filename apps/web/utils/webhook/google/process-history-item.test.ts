@@ -17,7 +17,9 @@ import { handleLabelRemovedEvent } from "@/utils/webhook/google/process-label-re
 const logger = createTestLogger();
 
 vi.mock("@/utils/prisma");
-vi.mock("@/utils/redis", () => ({ redis: { set: vi.fn(), eval: vi.fn() } }));
+vi.mock("@/utils/redis", () => ({
+  redis: { set: vi.fn(), get: vi.fn(), eval: vi.fn() },
+}));
 
 vi.mock("@/utils/gmail/thread", () => ({
   getThreadMessages: vi.fn().mockImplementation(async (_gmail, threadId) => [
@@ -106,6 +108,9 @@ describe("processHistoryItem", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     const locks = new Map<string, unknown>();
+    vi.mocked(redis.get).mockImplementation(
+      async (key) => locks.get(String(key)) ?? null,
+    );
     vi.mocked(redis.set).mockImplementation(async (key, value) => {
       if (locks.has(key)) return null;
       locks.set(key, value);
@@ -114,7 +119,8 @@ describe("processHistoryItem", () => {
     vi.mocked(redis.eval).mockImplementation(async (_script, keys, args) => {
       const key = String(keys[0]);
       if (locks.get(key) !== args[0]) return 0;
-      locks.delete(key);
+      if (args.length > 1) locks.set(key, args[1]);
+      else locks.delete(key);
       return 1;
     });
   });
