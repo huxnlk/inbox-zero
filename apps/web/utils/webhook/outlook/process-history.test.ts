@@ -1,3 +1,4 @@
+import { retryFailedRuleActions } from "@/utils/ai/choose-rule/retry-failed-actions";
 import { NextResponse } from "next/server";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { processHistoryForUser } from "./process-history";
@@ -10,13 +11,19 @@ import { redis } from "@/utils/redis";
 import { ProviderRateLimitModeError } from "@/utils/email/rate-limit-mode-error";
 import { processHistoryItem } from "@/utils/webhook/process-history-item";
 import { captureException, markAsHandledUserKeyError } from "@/utils/error";
-import { getMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
+import { getMockParsedMessage as createMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
 import { learnFromOutlookLabelRemoval } from "@/utils/webhook/outlook/learn-label-removal";
 import prisma from "@/utils/prisma";
 import { createTestLogger } from "@/__tests__/helpers";
 import { withRateLimitRecording } from "@/utils/email/rate-limit";
 import { markOutlookRateLimitCatchUp } from "@/utils/redis/outlook-rate-limit-catch-up";
 
+vi.mock("@/utils/ai/choose-rule/retry-failed-actions", () => ({
+  retryFailedRuleActions: vi.fn(),
+}));
+const getMockParsedMessage = (
+  options: Parameters<typeof createMockParsedMessage>[0],
+) => createMockParsedMessage({ id: "message-123", ...options });
 const logger = createTestLogger();
 
 vi.mock("@/utils/webhook/validate-webhook-account", () => ({
@@ -39,7 +46,7 @@ vi.mock("@/utils/webhook/outlook/learn-label-removal", () => ({
 vi.mock("@/utils/prisma", () => ({
   default: {
     executedRule: {
-      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
     },
   },
 }));
@@ -101,7 +108,7 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
     } as any);
     vi.mocked(processHistoryItem).mockResolvedValue(undefined);
     vi.mocked(learnFromOutlookLabelRemoval).mockResolvedValue(undefined);
-    vi.mocked(prisma.executedRule.findFirst).mockResolvedValue(null);
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([]);
   });
 
   it("still checks automation eligibility for a preloaded webhook account", async () => {
@@ -335,7 +342,7 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
     );
   });
 
-  it("learns from Outlook label removal and continues shared processing when rule already exists", async () => {
+  it("learns a correction only after a successful filing action", async () => {
     const inboxMessage = getMockParsedMessage({
       id: "message-123",
       threadId: "thread-123",
@@ -345,9 +352,13 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
       getMessage: vi.fn().mockResolvedValue(inboxMessage),
     };
     vi.mocked(createEmailProvider).mockResolvedValue(mockProvider as any);
-    vi.mocked(prisma.executedRule.findFirst).mockResolvedValue({
-      id: "exec-rule-123",
-    } as any);
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      {
+        id: "exec-rule-123",
+        status: "APPLIED",
+        actionItems: [{ type: "MOVE_FOLDER", executionStatus: "SUCCEEDED" }],
+      },
+    ] as any);
 
     const result = await processHistoryForUser({
       subscriptionId: "sub-123",
@@ -356,20 +367,115 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
     });
 
     const jsonResponse = await result.json();
-    expect(jsonResponse).toEqual({ ok: true });
+    expect(jsonResponse).toEqual({ correctionProcessed: true });
     expect(learnFromOutlookLabelRemoval).toHaveBeenCalledWith({
       message: inboxMessage,
       emailAccountId: "account-123",
       logger: expect.any(Object),
     });
-    expect(processHistoryItem).toHaveBeenCalledWith(
-      { messageId: "message-123", message: inboxMessage },
-      expect.objectContaining({
-        provider: mockProvider,
-      }),
-    );
+    expect(processHistoryItem).not.toHaveBeenCalled();
   });
 
+  it("does not learn a correction from a stale Inbox snapshot after concurrent filing", async () => {
+    const getMessage = vi
+      .fn()
+      .mockResolvedValueOnce(getMockParsedMessage({ labelIds: ["INBOX"] }))
+      .mockResolvedValueOnce(
+        getMockParsedMessage({ labelIds: ["project-folder"] }),
+      );
+    vi.mocked(createEmailProvider).mockResolvedValue({ getMessage } as any);
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      {
+        id: "filed",
+        status: "APPLIED",
+        actionItems: [{ type: "MOVE_FOLDER", executionStatus: "SUCCEEDED" }],
+      },
+    ] as any);
+    await processHistoryForUser({
+      subscriptionId: "sub",
+      resourceData: mockResourceData,
+      retryOnFailure: true,
+      logger,
+    });
+    expect(learnFromOutlookLabelRemoval).not.toHaveBeenCalled();
+  });
+  it("defers a busy lock rather than completing durable work", async () => {
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessage: vi
+        .fn()
+        .mockResolvedValue(getMockParsedMessage({ labelIds: ["INBOX"] })),
+    } as any);
+    vi.mocked(redis.set).mockResolvedValue(null);
+    await expect(
+      processHistoryForUser({
+        subscriptionId: "sub",
+        resourceData: mockResourceData,
+        retryOnFailure: true,
+        logger,
+      }),
+    ).rejects.toThrow("retry later");
+  });
+  it("uses the existing safe retry path for failed actions and never learns a false correction", async () => {
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessage: vi
+        .fn()
+        .mockResolvedValue(getMockParsedMessage({ labelIds: ["INBOX"] })),
+    } as any);
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      { id: "failed", status: "ERROR", actionItems: [] },
+    ] as any);
+    vi.mocked(retryFailedRuleActions).mockResolvedValue("APPLIED");
+    await processHistoryForUser({
+      subscriptionId: "sub",
+      resourceData: mockResourceData,
+      retryOnFailure: true,
+      logger,
+    });
+    expect(retryFailedRuleActions).toHaveBeenCalledTimes(1);
+    expect(learnFromOutlookLabelRemoval).not.toHaveBeenCalled();
+    expect(processHistoryItem).not.toHaveBeenCalled();
+  });
+  it("does not replay incomplete or ambiguous outbound actions", async () => {
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessage: vi
+        .fn()
+        .mockResolvedValue(getMockParsedMessage({ labelIds: ["INBOX"] })),
+    } as any);
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
+      { id: "in-flight", status: "APPLYING", actionItems: [] },
+    ] as any);
+    await expect(
+      processHistoryForUser({
+        subscriptionId: "sub",
+        resourceData: mockResourceData,
+        retryOnFailure: true,
+        logger,
+      }),
+    ).rejects.toThrow("incomplete");
+    expect(retryFailedRuleActions).not.toHaveBeenCalled();
+    expect(processHistoryItem).not.toHaveBeenCalled();
+  });
+  it("finishes a deleted message but retries provider failures", async () => {
+    const getMessage = vi
+      .fn()
+      .mockRejectedValueOnce(
+        Object.assign(new Error("gone"), { statusCode: 404 }),
+      )
+      .mockRejectedValueOnce(
+        Object.assign(new Error("throttled"), { statusCode: 429 }),
+      );
+    vi.mocked(createEmailProvider).mockResolvedValue({ getMessage } as any);
+    const options = {
+      subscriptionId: "sub",
+      resourceData: mockResourceData,
+      retryOnFailure: true,
+      logger,
+    };
+    expect(await (await processHistoryForUser(options)).json()).toEqual({
+      gone: true,
+    });
+    await expect(processHistoryForUser(options)).rejects.toThrow("throttled");
+  });
   describe("error handling", () => {
     it("handles Outlook throttling errors gracefully without Sentry", async () => {
       const error = Object.assign(new Error("Throttled"), {

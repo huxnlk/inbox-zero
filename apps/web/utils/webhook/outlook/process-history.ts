@@ -1,4 +1,11 @@
-import { after, NextResponse } from "next/server";
+import { extractErrorInfo } from "@/utils/outlook/retry";
+import {
+  ActionType,
+  ExecutedActionStatus,
+  ExecutedRuleStatus,
+} from "@/generated/prisma/enums";
+import { retryFailedRuleActions } from "@/utils/ai/choose-rule/retry-failed-actions";
+import { NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import {
   captureException,
@@ -18,7 +25,6 @@ import type { Logger } from "@/utils/logger";
 import { logErrorWithDedupe } from "@/utils/log-error-with-dedupe";
 import { learnFromOutlookLabelRemoval } from "@/utils/webhook/outlook/learn-label-removal";
 import prisma from "@/utils/prisma";
-import { runWithBackgroundLoggerFlush } from "@/utils/logger-flush";
 import { withRateLimitRecording } from "@/utils/email/rate-limit";
 import { isEmailProviderRateLimitError } from "@/utils/email/is-provider-rate-limit-error";
 import { markOutlookRateLimitCatchUp } from "@/utils/redis/outlook-rate-limit-catch-up";
@@ -28,6 +34,8 @@ export async function processHistoryForUser({
   emailAddress,
   resourceData,
   isNewMessage = false,
+  retryOnFailure = false,
+  recovery = false,
   logger,
 }: {
   preloadedEmailAccount?: Awaited<
@@ -37,6 +45,8 @@ export async function processHistoryForUser({
   emailAddress?: string;
   resourceData: OutlookResourceData;
   isNewMessage?: boolean;
+  retryOnFailure?: boolean;
+  recovery?: boolean;
   logger: Logger;
 }) {
   let emailAccount = preloadedEmailAccount ?? null;
@@ -69,6 +79,8 @@ export async function processHistoryForUser({
   const validation = await validateWebhookAccount(emailAccount, logger);
 
   if (!validation.success) {
+    if (retryOnFailure)
+      throw new Error("Outlook account is unavailable for automation");
     // Validation function already logs the specific reason for failure
     return validation.response;
   }
@@ -117,7 +129,15 @@ export async function processHistoryForUser({
       async () => {
         // Outlook: Fetch message first to check folder before acquiring lock
         // This allows draft→sent transitions to be processed (draft webhook doesn't hold lock)
-        const message = await provider.getMessage(resourceData.id);
+        const message = await provider
+          .getMessage(resourceData.id)
+          .catch((error) => {
+            // A delayed event may refer to mail since deleted. Only a Graph
+            // message lookup's explicit 404 is terminal; auth/throttles still retry.
+            if (extractErrorInfo(error).status === 404) return null;
+            throw error;
+          });
+        if (!message) return NextResponse.json({ gone: true });
 
         // Skip messages not in inbox or sent items folders (e.g., drafts, trash)
         const isInInbox = message.labelIds?.includes("INBOX") || false;
@@ -133,63 +153,89 @@ export async function processHistoryForUser({
           return NextResponse.json({ ok: true });
         }
 
+        const executions = message.threadId
+          ? await prisma.executedRule.findMany({
+              where: {
+                emailAccountId: validatedEmailAccount.id,
+                threadId: message.threadId,
+                messageId: message.id,
+              },
+              include: { actionItems: true },
+            })
+          : [];
+        if (
+          retryOnFailure &&
+          executions.some(
+            (execution) =>
+              execution.status !== ExecutedRuleStatus.ERROR &&
+              execution.status !== ExecutedRuleStatus.APPLIED &&
+              execution.status !== ExecutedRuleStatus.SKIPPED,
+          )
+        ) {
+          throw new Error("Outlook execution is incomplete");
+        }
+        const failed = executions.filter(
+          (execution) => execution.status === ExecutedRuleStatus.ERROR,
+        );
+        if (retryOnFailure && failed.length) {
+          for (const execution of failed) {
+            const status = await retryFailedRuleActions({
+              client: provider,
+              executedRuleId: execution.id,
+              message,
+              emailAccount: validatedEmailAccount,
+              logger,
+            });
+            if (
+              status !== ExecutedRuleStatus.APPLIED &&
+              status !== ExecutedRuleStatus.SKIPPED
+            ) {
+              throw new Error(
+                "Existing Outlook execution needs reconciliation",
+              );
+            }
+          }
+          // Do not interpret a pre-retry Inbox snapshot as a new filing correction.
+          return NextResponse.json({ retried: true });
+        }
+        const successfullyFiled = executions.some(
+          (execution) =>
+            execution.status === ExecutedRuleStatus.APPLIED &&
+            execution.actionItems.some(
+              (action) =>
+                action.executionStatus === ExecutedActionStatus.SUCCEEDED &&
+                (action.type === ActionType.MOVE_FOLDER ||
+                  action.type === ActionType.LABEL),
+            ),
+        );
+        // Filing corrections are separate from deduplicating an automated action.
+        if (successfullyFiled && isInInbox) {
+          // Another handler may have filed after our first message lookup.
+          const current = await provider.getMessage(message.id);
+          if (!current.labelIds?.includes("INBOX"))
+            return NextResponse.json({ ok: true });
+          await learnFromOutlookLabelRemoval({
+            message: current,
+            emailAccountId: validatedEmailAccount.id,
+            logger,
+          });
+          return NextResponse.json({ correctionProcessed: true });
+        }
+
         const result = await withMessageProcessingLock(
           {
             userEmail: validatedEmailAccount.email,
-            messageId: resourceData.id,
+            messageId: message.id,
           },
           async () => {
-            const hasExistingRule = message.threadId
-              ? await prisma.executedRule.findFirst({
-                  where: {
-                    emailAccountId: validatedEmailAccount.id,
-                    threadId: message.threadId,
-                    messageId: message.id,
-                  },
-                  select: { id: true },
-                })
-              : null;
-
-            if (hasExistingRule) {
-              after(() =>
-                runWithBackgroundLoggerFlush({
-                  logger,
-                  task: async () => {
-                    try {
-                      await learnFromOutlookLabelRemoval({
-                        message,
-                        emailAccountId: validatedEmailAccount.id,
-                        logger,
-                      });
-                    } catch (error) {
-                      await logErrorWithDedupe({
-                        logger,
-                        message: "Error learning from Outlook label removal",
-                        error,
-                        context: {
-                          messageId: message.id,
-                          threadId: message.threadId,
-                        },
-                        dedupeKeyParts: {
-                          scope: "outlook/webhook",
-                          operation: "learn-label-removal",
-                          emailAccountId: validatedEmailAccount.id,
-                        },
-                      });
-                    }
-                  },
-                  extra: { operation: "learn-outlook-label-removal" },
-                }),
-              );
-              logger.info("Skipping rules. Rule already exists.");
-            }
-
             // Pass pre-fetched message to avoid refetching
             await processHistoryItem(
-              { messageId: resourceData.id, message },
+              { messageId: message.id, message },
               {
                 provider,
                 isNewMessage,
+                retryOnFailure,
+                recovery,
                 emailAccount: {
                   ...validatedEmailAccount,
                   account: { provider: accountProvider },
@@ -202,6 +248,8 @@ export async function processHistoryForUser({
             );
           },
         );
+        if (result.skipped && retryOnFailure)
+          throw new Error("Outlook message is being processed; retry later");
         if (result.skipped)
           logger.info("Skipping. Message already being processed.");
 
@@ -209,6 +257,7 @@ export async function processHistoryForUser({
       },
     );
   } catch (error) {
+    if (retryOnFailure) throw error;
     if (isInvalidGrantError(error)) {
       logger.warn("Invalid grant");
       return NextResponse.json({ ok: true });
