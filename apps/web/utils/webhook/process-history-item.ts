@@ -50,6 +50,8 @@ export type SharedProcessHistoryOptions = {
       | "email"
     >;
   logger: Logger;
+  retryOnFailure?: boolean;
+  recovery?: boolean;
 };
 
 export async function processHistoryItem(
@@ -159,7 +161,10 @@ export async function processHistoryItem(
     const receivedAt = internalDateToDate(parsedMessage.internalDate, {
       fallbackToNow: false,
     });
-    if (Date.now() - receivedAt.getTime() > MAX_WEBHOOK_MESSAGE_AGE_MS) {
+    if (
+      !options.recovery &&
+      Date.now() - receivedAt.getTime() > MAX_WEBHOOK_MESSAGE_AGE_MS
+    ) {
       logger.info("Skipping. Message too old.");
       return;
     }
@@ -245,6 +250,15 @@ export async function processHistoryItem(
         modelType: "default",
         logger,
       });
+
+      if (
+        options.retryOnFailure &&
+        results.some(
+          (result) => result.status === "ERROR" || result.status === "APPLYING",
+        )
+      ) {
+        throw new Error("Outlook rule execution did not complete");
+      }
 
       if (
         options.isNewMessage &&
@@ -360,7 +374,7 @@ export async function processHistoryItem(
       }
     }
 
-    if (error instanceof SafeError) {
+    if (error instanceof SafeError && !options.retryOnFailure) {
       logger.info("Skipping. Known processing error.");
       return;
     }

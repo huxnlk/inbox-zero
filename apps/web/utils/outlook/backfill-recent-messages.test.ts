@@ -8,6 +8,7 @@ import { processHistoryForUser } from "@/utils/webhook/outlook/process-history";
 
 vi.mock("@/utils/prisma", () => ({
   default: {
+    executedRule: { findMany: vi.fn() },
     emailMessage: {
       findMany: vi.fn(),
     },
@@ -25,6 +26,9 @@ describe("backfillRecentOutlookMessages", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(prisma.executedRule.findMany).mockImplementation(
+      prisma.emailMessage.findMany as never,
+    );
   });
 
   it("processes unseen recent messages oldest first", async () => {
@@ -122,7 +126,7 @@ describe("backfillRecentOutlookMessages", () => {
     expect(processHistoryForUser).not.toHaveBeenCalled();
   });
 
-  it("processes only the oldest unseen message per thread", async () => {
+  it("processes every unseen message in a shared thread", async () => {
     vi.mocked(createEmailProvider).mockResolvedValue({
       getMessagesWithPagination: vi.fn().mockResolvedValue({
         messages: [
@@ -155,11 +159,11 @@ describe("backfillRecentOutlookMessages", () => {
     });
 
     expect(result).toEqual({
-      processedCount: 2,
+      processedCount: 3,
       candidateCount: 3,
       rateLimited: false,
     });
-    expect(processHistoryForUser).toHaveBeenCalledTimes(2);
+    expect(processHistoryForUser).toHaveBeenCalledTimes(3);
     expect(processHistoryForUser).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
@@ -263,5 +267,82 @@ describe("backfillRecentOutlookMessages", () => {
         retryAt: "2026-04-16T12:00:00.000Z",
       }),
     );
+  });
+});
+
+describe("complete Outlook catch-up", () => {
+  const logger = createTestLogger();
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(prisma.executedRule.findMany).mockResolvedValue([]);
+    vi.mocked(prisma.emailMessage.findMany).mockResolvedValue([]);
+  });
+  it("carries continuation beyond one hundred messages and processes later messages in the same thread", async () => {
+    const messages = Array.from({ length: 101 }, (_, i) => ({
+      id: `msg-${i}`,
+      threadId: "shared-thread",
+      date: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+    }));
+    const list = vi
+      .fn()
+      .mockResolvedValueOnce({
+        messages: messages.slice(0, 50),
+        nextPageToken: "page-2",
+      })
+      .mockResolvedValueOnce({
+        messages: messages.slice(50, 100),
+        nextPageToken: "page-3",
+      })
+      .mockResolvedValueOnce({ messages: messages.slice(100) });
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessagesWithPagination: list,
+    } as never);
+    const input = {
+      emailAccountId: "account",
+      emailAddress: "user@example.com",
+      after: new Date(1_600_000_000_000),
+      maxMessages: 100,
+      logger,
+    };
+    const first = await backfillRecentOutlookMessages(input);
+    expect(first).toMatchObject({
+      processedCount: 100,
+      candidateCount: 100,
+      nextPageToken: "page-3",
+    });
+    const last = await backfillRecentOutlookMessages({
+      ...input,
+      pageToken: first.nextPageToken,
+    });
+    expect(last).toMatchObject({ processedCount: 1, candidateCount: 1 });
+    expect(last.nextPageToken).toBeUndefined();
+    expect(processHistoryForUser).toHaveBeenCalledTimes(101);
+    expect(list).toHaveBeenLastCalledWith(
+      expect.objectContaining({ pageToken: "page-3" }),
+    );
+  });
+  it("does not treat a cached message as proof its automation completed", async () => {
+    vi.mocked(prisma.emailMessage.findMany).mockResolvedValue([
+      { messageId: "cached-only" },
+    ] as never);
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessagesWithPagination: vi.fn().mockResolvedValue({
+        messages: [
+          {
+            id: "cached-only",
+            threadId: "thread",
+            date: new Date().toISOString(),
+          },
+        ],
+      }),
+    } as never);
+    await backfillRecentOutlookMessages({
+      emailAccountId: "account",
+      emailAddress: "user@example.com",
+      after: new Date(0),
+      maxMessages: 100,
+      logger,
+    });
+    expect(processHistoryForUser).toHaveBeenCalledOnce();
   });
 });

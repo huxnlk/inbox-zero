@@ -72,14 +72,17 @@ type WebhookEmailAccount = Prisma.EmailAccountGetPayload<{
 }>;
 
 export async function getWebhookEmailAccount(
-  where: { email: string } | { watchEmailsSubscriptionId: string },
+  where:
+    | { id: string }
+    | { email: string }
+    | { watchEmailsSubscriptionId: string },
   logger: Logger,
 ) {
   let emailAccount: WebhookEmailAccount | null = null;
 
-  if ("email" in where) {
+  if ("email" in where || "id" in where) {
     emailAccount = await prisma.emailAccount.findUnique({
-      where: { email: where.email },
+      where,
       select: webhookEmailAccountSelect,
     });
   } else {

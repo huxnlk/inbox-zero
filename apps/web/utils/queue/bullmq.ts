@@ -10,31 +10,25 @@ type BullmqHttpJob = {
   path: string;
 };
 
-type BullmqHttpQueue = {
-  add: (
-    name: string,
-    data: BullmqHttpJob,
-    opts?: JobsOptions,
-  ) => Promise<unknown>;
-};
-
 const DEFAULT_JOB_ATTEMPTS = 3;
 const DEFAULT_REMOVE_ON_COMPLETE = 1000;
 const DEFAULT_REMOVE_ON_FAIL = 1000;
 
 let connection: IORedis | null = null;
-const queues = new Map<string, BullmqHttpQueue>();
+const queues = new Map<string, Queue<BullmqHttpJob>>();
 
 export async function enqueueBullmqHttpJob({
   queueName,
   path,
   body,
   headers,
+  jobOptions,
 }: {
   queueName: string;
   path: string;
   body: unknown;
   headers?: HeadersInit;
+  jobOptions?: Pick<JobsOptions, "attempts" | "backoff">;
 }) {
   const queue = getBullmqQueue(queueName);
 
@@ -53,6 +47,7 @@ export async function enqueueBullmqHttpJob({
       },
       removeOnComplete: DEFAULT_REMOVE_ON_COMPLETE,
       removeOnFail: DEFAULT_REMOVE_ON_FAIL,
+      ...jobOptions,
     },
   );
 }
@@ -63,7 +58,7 @@ function getBullmqQueue(queueName: string) {
 
   const queue = new Queue<BullmqHttpJob>(queueName, {
     connection: getBullmqConnection(),
-  }) as unknown as BullmqHttpQueue;
+  });
   queues.set(queueName, queue);
   return queue;
 }
@@ -93,4 +88,31 @@ function normalizeHeaders(headers?: HeadersInit) {
   }
 
   return Object.keys(record).length > 0 ? record : undefined;
+}
+
+export async function getOutlookQueueHealth() {
+  return Promise.all(
+    ["outlook-webhooks", "outlook-reconcile"].map(async (name) => {
+      const queue = getBullmqQueue(name);
+      const [counts, workers, pending] = await Promise.all([
+        queue.getJobCounts("waiting", "active", "delayed", "failed"),
+        queue.getWorkers(),
+        queue.getJobs(["waiting", "active", "delayed"], 0, 999, true),
+      ]);
+      return {
+        name,
+        counts,
+        workers: workers.length,
+        oldestPendingAgeMs: Math.max(
+          0,
+          ...pending.map((job) => Date.now() - job.timestamp),
+        ),
+        pendingAgeCoverageComplete:
+          (counts.waiting ?? 0) +
+            (counts.active ?? 0) +
+            (counts.delayed ?? 0) <=
+          1000,
+      };
+    }),
+  );
 }

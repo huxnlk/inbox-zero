@@ -1,3 +1,5 @@
+import { env } from "@/env";
+import { enqueueBullmqHttpJob } from "@/utils/queue/bullmq";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redis } from "@/utils/redis";
@@ -11,6 +13,7 @@ import { catchUpAfterOutlookRateLimit } from "@/utils/outlook/rate-limit-catch-u
 import { markOutlookRateLimitCatchUp } from "@/utils/redis/outlook-rate-limit-catch-up";
 import { POST } from "./route";
 
+vi.mock("@/utils/queue/bullmq", () => ({ enqueueBullmqHttpJob: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/env", () => ({
   env: { MICROSOFT_WEBHOOK_CLIENT_STATE: "valid-state" },
@@ -166,3 +169,44 @@ function request(clientState = "valid-state", count = 1) {
     }),
   });
 }
+
+describe("durable Outlook webhook acceptance", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    env.QUEUE_BACKEND = "bullmq";
+    env.REDIS_URL = "redis://test-redis:6379";
+  });
+  it("does not acknowledge until the existing queue has persisted the notification", async () => {
+    let finish!: () => void;
+    const persisted = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    vi.mocked(enqueueBullmqHttpJob).mockReturnValue(persisted);
+    let acknowledged = false;
+    const response = POST(request()).then((value) => {
+      acknowledged = true;
+      return value;
+    });
+    await vi.waitFor(() => expect(enqueueBullmqHttpJob).toHaveBeenCalledOnce());
+    expect(acknowledged).toBe(false);
+    finish();
+    expect((await response).status).toBe(202);
+    const data = vi.mocked(enqueueBullmqHttpJob).mock.calls[0][0];
+    expect(data.path).toBe("/api/outlook/webhook/process");
+    expect(JSON.stringify(data.body)).not.toContain("valid-state");
+    expect(processHistoryForUser).not.toHaveBeenCalled();
+  });
+  it("does not acknowledge lost work when Redis refuses the enqueue", async () => {
+    vi.mocked(enqueueBullmqHttpJob).mockRejectedValue(
+      new Error("persistent queue unavailable"),
+    );
+    await expect(POST(request())).rejects.toThrow(
+      "persistent queue unavailable",
+    );
+    expect(processHistoryForUser).not.toHaveBeenCalled();
+  });
+  it("rejects an unauthenticated event before durable acceptance", async () => {
+    expect((await POST(request("invalid"))).status).toBe(403);
+    expect(enqueueBullmqHttpJob).not.toHaveBeenCalled();
+  });
+});

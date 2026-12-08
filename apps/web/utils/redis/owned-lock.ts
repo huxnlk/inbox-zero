@@ -71,3 +71,27 @@ export async function clearOwnedLock({
 
   return result === 1;
 }
+
+// Fence persistent checkpoints against an expired lease's late completion.
+export async function setCheckpointIfOwned({
+  key,
+  lockKey,
+  lockToken,
+  value,
+}: {
+  key: string;
+  lockKey: string;
+  lockToken: string;
+  value: unknown;
+}) {
+  const result = await redis.eval<string[], number>(
+    `
+    if redis.call("GET", KEYS[1]) ~= ARGV[1] then return 0 end
+    redis.call("SET", KEYS[2], ARGV[2])
+    return 1`,
+    [lockKey, key],
+    [lockToken, JSON.stringify(value)],
+  );
+  if (result !== 1)
+    throw new Error("Checkpoint lease expired; retry reconciliation");
+}

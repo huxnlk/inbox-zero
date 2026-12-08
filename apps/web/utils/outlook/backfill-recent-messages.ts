@@ -19,6 +19,7 @@ export async function backfillRecentOutlookMessages({
   subscriptionId,
   after,
   maxMessages,
+  pageToken,
   logger,
 }: {
   emailAccountId: string;
@@ -26,6 +27,7 @@ export async function backfillRecentOutlookMessages({
   subscriptionId?: string;
   after: Date;
   maxMessages: number;
+  pageToken?: string;
   logger: Logger;
 }) {
   const provider = await createEmailProvider({
@@ -34,10 +36,15 @@ export async function backfillRecentOutlookMessages({
     logger,
   });
 
-  const { messages: candidateMessages, pageCount } = await listRecentMessages({
+  const {
+    messages: candidateMessages,
+    pageCount,
+    nextPageToken,
+  } = await listRecentMessages({
     provider,
     after,
     maxMessages,
+    pageToken,
   });
 
   if (!candidateMessages.length) {
@@ -49,7 +56,7 @@ export async function backfillRecentOutlookMessages({
     return { processedCount: 0, candidateCount: 0, rateLimited: false };
   }
 
-  const existingMessages = await prisma.emailMessage.findMany({
+  const existingMessages = await prisma.executedRule.findMany({
     where: {
       emailAccountId,
       messageId: { in: candidateMessages.map((message) => message.id) },
@@ -66,7 +73,7 @@ export async function backfillRecentOutlookMessages({
       (left, right) =>
         new Date(left.date).getTime() - new Date(right.date).getTime(),
     );
-  const unseenThreads = getOldestMessagePerThread(unseenMessages);
+  const unseenThreads = unseenMessages;
 
   logger.info("Reconciling recent Outlook messages", {
     after,
@@ -105,6 +112,7 @@ export async function backfillRecentOutlookMessages({
   });
 
   let processedCount = 0;
+  let failedCount = 0;
   let rateLimitedCount = 0;
   for (const { item: message, result } of results) {
     if (result.status === "fulfilled") {
@@ -117,6 +125,7 @@ export async function backfillRecentOutlookMessages({
       continue;
     }
 
+    failedCount++;
     logger.error("Failed to process message during backfill", {
       messageId: message.id,
       error: result.reason,
@@ -144,46 +153,30 @@ export async function backfillRecentOutlookMessages({
     subscriptionId,
   });
 
+  if (failedCount) throw new Error("Outlook catch-up has unfinished messages");
+
   return {
+    ...(nextPageToken ? { nextPageToken } : {}),
     processedCount,
     candidateCount: candidateMessages.length,
     rateLimited: Boolean(rateLimitError),
   };
 }
 
-function getOldestMessagePerThread(messages: ParsedMessage[]) {
-  const messagesByThread = new Map<string, ParsedMessage>();
-
-  for (const message of messages) {
-    const existing = messagesByThread.get(message.threadId);
-    if (!existing) {
-      messagesByThread.set(message.threadId, message);
-      continue;
-    }
-
-    if (new Date(message.date).getTime() < new Date(existing.date).getTime()) {
-      messagesByThread.set(message.threadId, message);
-    }
-  }
-
-  return [...messagesByThread.values()].sort(
-    (left, right) =>
-      new Date(left.date).getTime() - new Date(right.date).getTime(),
-  );
-}
-
 async function listRecentMessages({
   provider,
   after,
   maxMessages,
+  pageToken: initialPageToken,
 }: {
   provider: EmailProvider;
   after: Date;
   maxMessages: number;
+  pageToken?: string;
 }) {
   const messages: ParsedMessage[] = [];
   const seenMessageIds = new Set<string>();
-  let pageToken: string | undefined;
+  let pageToken = initialPageToken;
   let pageCount = 0;
 
   while (messages.length < maxMessages) {
@@ -203,9 +196,11 @@ async function listRecentMessages({
       messages.push(message);
     }
 
-    if (!response.nextPageToken || !response.messages.length) break;
+    if (response.nextPageToken && !response.messages.length)
+      throw new Error("Outlook returned an empty continuation page");
     pageToken = response.nextPageToken;
+    if (!pageToken) break;
   }
 
-  return { messages, pageCount };
+  return { messages, pageCount, nextPageToken: pageToken };
 }
