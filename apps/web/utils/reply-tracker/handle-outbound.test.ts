@@ -4,10 +4,12 @@ import {
   getMockMessage,
   createTestLogger,
 } from "@/__tests__/helpers";
+import { learnFromReplyToFiledThread } from "@/utils/rule/learn-from-reply";
 import { clearFollowUpLabel } from "@/utils/follow-up/labels";
 import { excludeRepliedSendersFromColdEmail } from "@/utils/cold-email/exclude-replied-sender";
 import {
   acquireOutboundMessageLock,
+  isOutboundMessageProcessed,
   clearOutboundMessageLock,
   markOutboundMessageProcessed,
 } from "@/utils/redis/message-processing";
@@ -36,6 +38,7 @@ vi.mock("@/utils/cold-email/exclude-replied-sender", () => ({
 }));
 vi.mock("@/utils/redis/message-processing", () => ({
   acquireOutboundMessageLock: vi.fn(),
+  isOutboundMessageProcessed: vi.fn(),
   clearOutboundMessageLock: vi.fn(),
   markOutboundMessageProcessed: vi.fn(),
 }));
@@ -48,6 +51,8 @@ describe("handleOutboundMessage", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(learnFromReplyToFiledThread).mockResolvedValue(undefined);
+    vi.mocked(isOutboundMessageProcessed).mockResolvedValue(true);
     vi.mocked(acquireOutboundMessageLock).mockResolvedValue("lock-token-1");
     vi.mocked(trackSentDraftStatus).mockResolvedValue(undefined);
     vi.mocked(handleOutboundReply).mockResolvedValue(undefined);
@@ -127,36 +132,33 @@ describe("handleOutboundMessage", () => {
     });
   });
 
-  it("continues processing when un-pinning the sender fails", async () => {
+  it("retries when un-pinning the sender fails", async () => {
     vi.mocked(excludeRepliedSendersFromColdEmail).mockRejectedValue(
       new Error("exclude failed"),
     );
-
-    await handleOutboundMessage({
-      emailAccount,
-      message: message as any,
-      provider,
-      logger,
-    });
-
-    expect(clearFollowUpLabel).toHaveBeenCalled();
-    expect(markOutboundMessageProcessed).toHaveBeenCalledWith({
-      emailAccountId: emailAccount.id,
-      messageId: message.id,
-      lockToken: "lock-token-1",
-    });
-    expect(clearOutboundMessageLock).not.toHaveBeenCalled();
+    await expect(
+      handleOutboundMessage({
+        emailAccount,
+        message: message as any,
+        provider,
+        logger,
+      }),
+    ).rejects.toThrow("exclude failed");
+    expect(markOutboundMessageProcessed).not.toHaveBeenCalled();
+    expect(clearOutboundMessageLock).toHaveBeenCalled();
   });
 
   it("clears the outbound message lock when core tracking fails", async () => {
     vi.mocked(handleOutboundReply).mockRejectedValue(new Error("reply failed"));
 
-    await handleOutboundMessage({
-      emailAccount,
-      message: message as any,
-      provider,
-      logger,
-    });
+    await expect(
+      handleOutboundMessage({
+        emailAccount,
+        message: message as any,
+        provider,
+        logger,
+      }),
+    ).rejects.toThrow();
 
     expect(markOutboundMessageProcessed).not.toHaveBeenCalled();
     expect(clearOutboundMessageLock).toHaveBeenCalledWith({
@@ -164,5 +166,52 @@ describe("handleOutboundMessage", () => {
       messageId: message.id,
       lockToken: "lock-token-1",
     });
+  });
+  it("does not acknowledge a busy outbound lease as completed", async () => {
+    vi.mocked(acquireOutboundMessageLock).mockResolvedValue(null);
+    vi.mocked(isOutboundMessageProcessed).mockResolvedValue(false);
+    await expect(
+      handleOutboundMessage({
+        emailAccount,
+        message: message as any,
+        provider,
+        logger,
+      }),
+    ).rejects.toThrow();
+    expect(trackSentDraftStatus).not.toHaveBeenCalled();
+  });
+  it("does not consume a correction when learning fails transiently", async () => {
+    vi.mocked(learnFromReplyToFiledThread).mockRejectedValueOnce(
+      new Error("learning unavailable"),
+    );
+    await expect(
+      handleOutboundMessage({
+        emailAccount,
+        message: message as any,
+        provider,
+        logger,
+      }),
+    ).rejects.toThrow("learning unavailable");
+    expect(markOutboundMessageProcessed).not.toHaveBeenCalled();
+    expect(clearOutboundMessageLock).toHaveBeenCalled();
+    await handleOutboundMessage({
+      emailAccount,
+      message: message as any,
+      provider,
+      logger,
+    });
+    expect(learnFromReplyToFiledThread).toHaveBeenCalledTimes(2);
+    expect(markOutboundMessageProcessed).toHaveBeenCalledTimes(1);
+  });
+  it("retries when ownership is lost before committing completion", async () => {
+    vi.mocked(markOutboundMessageProcessed).mockResolvedValue(false);
+    await expect(
+      handleOutboundMessage({
+        emailAccount,
+        message: message as any,
+        provider,
+        logger,
+      }),
+    ).rejects.toThrow();
   });
 });

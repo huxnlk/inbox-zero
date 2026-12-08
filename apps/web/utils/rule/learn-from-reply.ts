@@ -34,7 +34,7 @@ export async function learnFromReplyToFiledThread({
   emailAccountId: string;
   userEmail: string;
   message: Pick<ParsedMessage, "id" | "threadId" | "internalDate" | "headers">;
-  provider: Pick<EmailProvider, "getMessage">;
+  provider: Pick<EmailProvider, "getThread" | "isSentMessage">;
   logger: Logger;
 }) {
   if (!message.threadId) return;
@@ -55,10 +55,12 @@ export async function learnFromReplyToFiledThread({
   }
 
   const sentAt = internalDateToDate(message.internalDate, {
-    fallbackToNow: true,
+    fallbackToNow: false,
   });
 
-  // The latest filing in the thread before this reply: the message replied to.
+  if (!Number.isFinite(sentAt.getTime())) return;
+
+  // A filing is only a candidate until the actual reply target is checked.
   const filed = await prisma.executedRule.findFirst({
     where: {
       emailAccountId,
@@ -89,7 +91,30 @@ export async function learnFromReplyToFiledThread({
 
   if (!filed?.rule) return;
 
-  const filedMessage = await provider.getMessage(filed.messageId);
+  const thread = await provider.getThread(message.threadId, { complete: true });
+  const incoming = thread.messages.filter((item) => {
+    const receivedAt = internalDateToDate(item.internalDate, {
+      fallbackToNow: false,
+    }).getTime();
+    return (
+      item.id !== message.id &&
+      !provider.isSentMessage(item) &&
+      extractEmailAddress(item.headers.from || "").toLowerCase() !==
+        userEmail.toLowerCase() &&
+      Number.isFinite(receivedAt) &&
+      receivedAt <= sentAt.getTime()
+    );
+  });
+  const replyReference = message.headers["in-reply-to"]?.trim();
+  const filedMessage = replyReference
+    ? incoming.find(
+        (item) => item.headers["message-id"]?.trim() === replyReference,
+      )
+    : incoming.sort(
+        (a, b) => Number(b.internalDate) - Number(a.internalDate),
+      )[0];
+  // A later unfiled message or an unresolved reference says nothing about this filing.
+  if (!filedMessage || filedMessage.id !== filed.messageId) return;
   const sender = extractEmailAddress(filedMessage.headers.from || "");
   if (!sender || sender.toLowerCase() === userEmail.toLowerCase()) return;
 

@@ -25,12 +25,18 @@ const reply = {
 } as any;
 
 function provider(from = "Jay Reddy <jreddy@example.com>") {
+  const inbound = getMockParsedMessage({
+    id: "inbound-1",
+    internalDate: String(sentAt.getTime() - 60_000),
+    labelIds: ["INBOX"],
+    headers: { from, "message-id": "<inbound-1@example.com>" } as any,
+  });
   return {
-    getMessage: vi
+    getMessage: vi.fn().mockResolvedValue(inbound),
+    getThread: vi
       .fn()
-      .mockResolvedValue(
-        getMockParsedMessage({ id: "inbound-1", headers: { from } as any }),
-      ),
+      .mockResolvedValue({ id: "thread-1", messages: [inbound] }),
+    isSentMessage: vi.fn((m: any) => m.labelIds?.includes("SENT") ?? false),
   };
 }
 
@@ -72,7 +78,7 @@ describe("learnFromReplyToFiledThread", () => {
         orderBy: { createdAt: "desc" },
       }),
     );
-    expect(p.getMessage).toHaveBeenCalledWith("inbound-1");
+    expect(p.getThread).toHaveBeenCalledWith("thread-1", { complete: true });
     expect(recordLabelRemovalLearning).toHaveBeenCalledWith(
       expect.objectContaining({
         sender: "jreddy@example.com",
@@ -98,7 +104,7 @@ describe("learnFromReplyToFiledThread", () => {
       logger,
     });
 
-    expect(p.getMessage).not.toHaveBeenCalled();
+    expect(p.getThread).not.toHaveBeenCalled();
     expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
   });
 
@@ -139,6 +145,68 @@ describe("learnFromReplyToFiledThread", () => {
       logger,
     });
 
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("does not penalize an older filing when the reply concerns newer unfiled mail", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: String(sentAt.getTime() - 1000),
+        labelIds: ["INBOX"],
+        headers: {
+          from: "other@example.com",
+          "message-id": "<inbound-2@example.com>",
+        } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: reply,
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("uses a genuine reply reference rather than unrelated later thread mail", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: String(sentAt.getTime() - 1000),
+        labelIds: ["INBOX"],
+        headers: {
+          from: "other@example.com",
+          "message-id": "<inbound-2@example.com>",
+        } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: {
+        ...reply,
+        headers: { ...reply.headers, "in-reply-to": "<inbound-1@example.com>" },
+      },
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).toHaveBeenCalledTimes(1);
+  });
+  it("does not infer a filing correction from an unknown reply reference", async () => {
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: {
+        ...reply,
+        headers: { ...reply.headers, "in-reply-to": "<other@example.com>" },
+      },
+      provider: provider(),
+      logger,
+    });
     expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
   });
 });

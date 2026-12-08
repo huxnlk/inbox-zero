@@ -1,3 +1,4 @@
+import { getObservedSentWritingStyle } from "@/utils/ai/knowledge/sent-writing-style";
 import type { ParsedMessage } from "@/utils/types";
 import { internalDateToDate, sortByInternalDate } from "@/utils/date";
 import { getEmailForLLM } from "@/utils/get-email-from-message";
@@ -298,6 +299,7 @@ async function generateDraftContent(
     calendarAvailability,
     writingStyle,
     emailAccountSettings,
+    observedSentStyle,
     mcpResult,
     upcomingMeetings,
     recordedMeetings,
@@ -329,6 +331,7 @@ async function generateDraftContent(
       where: { id: emailAccount.id },
       select: { learnedWritingStyle: true, signature: true },
     }),
+    getObservedSentWritingStyle(emailAccount.id),
     mcpAgent({ emailAccount, messages }),
     getMeetingContext({
       emailAccountId: emailAccount.id,
@@ -437,7 +440,10 @@ async function generateDraftContent(
     senderReplyExamples: senderReplyExamples?.content ?? null,
     calendarAvailability,
     writingStyle,
-    learnedWritingStyle: emailAccountSettings?.learnedWritingStyle ?? null,
+    learnedWritingStyle:
+      [emailAccountSettings?.learnedWritingStyle, observedSentStyle]
+        .filter(Boolean)
+        .join("\n\n") || null,
     hasConfiguredSignature: !!emailAccountSettings?.signature?.trim(),
     mcpContext: mcpResult?.response || null,
     meetingContext,

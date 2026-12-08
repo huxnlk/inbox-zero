@@ -1,3 +1,7 @@
+import { getObservedSentWritingStyle } from "@/utils/ai/knowledge/sent-writing-style";
+vi.mock("@/utils/ai/knowledge/sent-writing-style", () => ({
+  getObservedSentWritingStyle: vi.fn().mockResolvedValue(null),
+}));
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   fetchMessagesAndGenerateDraft,
@@ -222,6 +226,41 @@ describe("fetchMessagesAndGenerateDraft - AI content escaping", () => {
     expect(result).toContain("Best regards,<br>John</p>");
   });
 
+  it("passes isolated Sent style alongside existing draft-edit preferences", async () => {
+    vi.mocked(getObservedSentWritingStyle).mockResolvedValueOnce(
+      "Observed direct style",
+    );
+    vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
+      reply: "Thanks",
+      confidence: DraftReplyConfidence.STANDARD,
+      attribution: null,
+    });
+    vi.mocked(prisma.emailAccount.findUnique).mockResolvedValue({
+      ...createMockEmailAccountSettings(),
+      learnedWritingStyle: "Existing draft preference",
+    });
+    const account = createMockEmailAccount();
+    await fetchMessagesAndGenerateDraft(
+      account,
+      "thread-1",
+      createMockClient(),
+      createMockMessage(),
+      logger,
+    );
+    expect(getObservedSentWritingStyle).toHaveBeenCalledWith(account.id);
+    expect(aiDraftReplyWithConfidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        learnedWritingStyle: expect.stringContaining("Observed direct style"),
+      }),
+    );
+    expect(aiDraftReplyWithConfidence).toHaveBeenCalledWith(
+      expect.objectContaining({
+        learnedWritingStyle: expect.stringContaining(
+          "Existing draft preference",
+        ),
+      }),
+    );
+  });
   it("passes retrieved reply memories into the draft prompt call", async () => {
     vi.mocked(aiDraftReplyWithConfidence).mockResolvedValue({
       reply: "Thanks for the note.",

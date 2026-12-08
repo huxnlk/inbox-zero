@@ -11,6 +11,7 @@ import { learnFromReplyToFiledThread } from "@/utils/rule/learn-from-reply";
 import { logReplyTrackerError } from "./error-logging";
 import {
   acquireOutboundMessageLock,
+  isOutboundMessageProcessed,
   clearOutboundMessageLock,
   markOutboundMessageProcessed,
 } from "@/utils/redis/message-processing";
@@ -31,30 +32,13 @@ export async function handleOutboundMessage({
     messageId: message.id,
     threadId: message.threadId,
   });
-
-  logger.info("Handling outbound message", {
-    messageLabelIds: message.labelIds,
-    messageInternalDate: message.internalDate,
-  });
-  logger.trace("Outbound message details", {
-    messageFrom: message.headers.from,
-    messageTo: message.headers.to,
-    messageSubject: message.headers.subject,
-  });
-  const lockToken = await acquireOutboundMessageLock({
-    emailAccountId: emailAccount.id,
-    messageId: message.id,
-  });
+  const identity = { emailAccountId: emailAccount.id, messageId: message.id };
+  const lockToken = await acquireOutboundMessageLock(identity);
   if (!lockToken) {
-    logger.info(
-      "Outbound message already processed or currently processing, skipping.",
-    );
-    return;
+    if (await isOutboundMessageProcessed(identity)) return;
+    throw new Error("Outbound message processing is active; retry later");
   }
 
-  // Before the slower tracking work below, so a fast reply from the other side is
-  // classified against the corrected pattern. Best-effort: on failure the sender
-  // just stays pinned, and the next reply to them tries again.
   try {
     await excludeRepliedSendersFromColdEmail({
       emailAccountId: emailAccount.id,
@@ -62,16 +46,6 @@ export async function handleOutboundMessage({
       provider,
       logger,
     });
-  } catch (error) {
-    logger.error("Error excluding replied sender from cold email blocker", {
-      error,
-    });
-    captureException(error, { emailAccountId: emailAccount.id });
-  }
-
-  // A reply in a thread a rule filed away teaches that rule. Best-effort: a
-  // failure only loses this one correction.
-  try {
     await learnFromReplyToFiledThread({
       emailAccountId: emailAccount.id,
       userEmail: emailAccount.email,
@@ -79,14 +53,6 @@ export async function handleOutboundMessage({
       provider,
       logger,
     });
-  } catch (error) {
-    logger.error("Error learning from reply to a filed thread", { error });
-    captureException(error, { emailAccountId: emailAccount.id });
-  }
-
-  let processedSuccessfully = false;
-
-  try {
     const results = await Promise.allSettled([
       trackSentDraftStatus({
         emailAccountId: emailAccount.id,
@@ -94,98 +60,65 @@ export async function handleOutboundMessage({
         provider,
         logger,
       }),
-      handleOutboundReply({
-        emailAccount,
-        message,
-        provider,
-        logger,
-      }),
+      handleOutboundReply({ emailAccount, message, provider, logger }),
     ]);
-
-    const [trackSentDraftStatusResult, handleOutboundReplyResult] = results;
-
-    if (trackSentDraftStatusResult.status === "rejected") {
+    const errors: unknown[] = [];
+    for (const [index, result] of results.entries()) {
+      if (result.status !== "rejected") continue;
+      errors.push(result.reason);
       await logReplyTrackerError({
         logger,
         emailAccountId: emailAccount.id,
         scope: "handle-outbound",
-        message: "Error tracking sent draft status",
-        operation: "track-sent-draft-status",
-        error: trackSentDraftStatusResult.reason,
+        message: "Outbound tracking failed",
+        operation:
+          index === 0 ? "track-sent-draft-status" : "handle-outbound-reply",
+        error: result.reason,
         capture: true,
       });
     }
-
-    if (handleOutboundReplyResult.status === "rejected") {
-      await logReplyTrackerError({
-        logger,
-        emailAccountId: emailAccount.id,
-        scope: "handle-outbound",
-        message: "Error handling outbound reply",
-        operation: "handle-outbound-reply",
-        error: handleOutboundReplyResult.reason,
-        capture: true,
-      });
+    if (errors.length)
+      throw new AggregateError(
+        errors,
+        "Outbound tracking failed; retry required",
+      );
+    // Learning and tracking must finish before deduplicating this sent message.
+    if (!(await markOutboundMessageProcessed({ ...identity, lockToken }))) {
+      throw new Error("Outbound completion lease expired; retry required");
     }
-
-    // Persist the processed marker once the expensive reply-tracking work
-    // completes so follow-up cleanup failures do not trigger duplicate replays.
-    processedSuccessfully = results.every(
-      (result) => result.status === "fulfilled",
+  } catch (error) {
+    await clearOutboundMessageLock({ ...identity, lockToken }).catch(
+      (clearError) => {
+        logger.warn("Failed to clear outbound message lock", {
+          error: clearError,
+        });
+      },
     );
+    throw error;
+  }
 
-    await cleanupThreadAIDrafts({
+  // Cleanup is independent of the durable learning/tracking outcome.
+  const cleanup = await Promise.allSettled([
+    cleanupThreadAIDrafts({
       threadId: message.threadId,
       emailAccountId: emailAccount.id,
       provider,
       logger,
       excludeMessageId: message.id,
-    });
-  } catch (error) {
-    logger.error("Error during thread draft cleanup", { error });
-    captureException(error, { emailAccountId: emailAccount.id });
-  }
-
-  // Remove follow-up label if present (user replied, so follow-up no longer needed)
-  try {
-    await clearFollowUpLabel({
+    }),
+    clearFollowUpLabel({
       emailAccountId: emailAccount.id,
       threadId: message.threadId,
       provider,
       logger,
-    });
-  } catch (error) {
-    logger.error("Error removing follow-up label", { error });
-    captureException(error, { emailAccountId: emailAccount.id });
-  } finally {
-    if (processedSuccessfully) {
-      const markedAsProcessed = await markOutboundMessageProcessed({
-        emailAccountId: emailAccount.id,
-        messageId: message.id,
-        lockToken,
-      }).catch((error) => {
-        logger.error("Failed to mark outbound message as processed", { error });
-        return false;
+    }),
+  ]);
+  for (const result of cleanup) {
+    if (result.status === "rejected") {
+      logger.error("Outbound follow-up cleanup failed", {
+        error: result.reason,
       });
-      if (!markedAsProcessed) {
-        logger.warn(
-          "Skipped marking outbound message as processed because lock was no longer owned.",
-        );
-      }
-    } else {
-      const lockCleared = await clearOutboundMessageLock({
-        emailAccountId: emailAccount.id,
-        messageId: message.id,
-        lockToken,
-      }).catch((error) => {
-        logger.error("Failed to clear outbound message lock", { error });
-        return false;
-      });
-      if (!lockCleared) {
-        logger.warn(
-          "Skipped clearing outbound message lock because lock was no longer owned.",
-        );
-      }
+      captureException(result.reason, { emailAccountId: emailAccount.id });
     }
   }
 }

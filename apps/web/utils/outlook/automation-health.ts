@@ -1,3 +1,7 @@
+import {
+  sentWritingStyleKey,
+  type SentWritingStyleState,
+} from "@/utils/ai/knowledge/sent-writing-style";
 import prisma from "@/utils/prisma";
 import { redis } from "@/utils/redis";
 import { getQueueBackend } from "@/utils/queue/backend";
@@ -32,6 +36,7 @@ export async function getOutlookAutomationHealth() {
     select: {
       id: true,
       email: true,
+      writingStyle: true,
       watchEmailsSubscriptionId: true,
       watchEmailsExpirationDate: true,
       account: { select: { disconnectedAt: true } },
@@ -84,12 +89,27 @@ export async function getOutlookAutomationHealth() {
         },
       });
       if (failedActions) accountIssue("failed_or_stuck_actions");
+      const style = await redis.get<SentWritingStyleState>(
+        sentWritingStyleKey(account.id),
+      );
+      if (
+        account.writingStyle &&
+        (!style?.checkedAt ||
+          Date.now() - Date.parse(style.checkedAt) > 48 * 60 * 60_000)
+      )
+        accountIssue("writing_style_learning_stale");
       return {
         id: account.id,
         email: account.email,
         subscriptionExpiry: account.watchEmailsExpirationDate,
         checkpoints,
         failedActions,
+        writingStyleLearning: {
+          status: style?.status ?? "not_checked",
+          checkedAt: style?.checkedAt,
+          learnedAt: style?.learnedAt,
+          sampleCount: style?.sampleCount ?? 0,
+        },
       };
     }),
   );
