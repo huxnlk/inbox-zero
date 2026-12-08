@@ -70,7 +70,7 @@ Prefer short declarative sentences over polished or overly elaborate phrasing.`;
 
 /**
  * Appended whenever a user's own style replaces the default above, because
- * otherwise the only length guidance in the prompt disappears for them — which
+ * otherwise the only length guidance in the prompt disappears for them â€” which
  * is nearly everyone who has used the product long enough to have a style.
  *
  * Deliberately about proportionality rather than a sentence count. A user whose
@@ -271,7 +271,7 @@ ${senderReplyExamples}
   const writingStylePrompt = getWritingStylePrompt(effectiveWritingStyle);
 
   const learnedWritingStylePrompt = advisoryLearnedWritingStyle
-    ? `Learned writing style from prior draft edits. This is advisory and lower priority than any explicit writing style provided by the user.
+    ? `Learned writing style from prior sent replies and draft edits. This is advisory and lower priority than any explicit writing style provided by the user.
 
 <learned_writing_style>
 ${advisoryLearnedWritingStyle}

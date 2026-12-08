@@ -1,3 +1,6 @@
+vi.mock("@/utils/ai/knowledge/sent-writing-style", () => ({
+  refreshSentWritingStyle: vi.fn().mockResolvedValue(undefined),
+}));
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestLogger } from "@/__tests__/helpers";
 import { reconcileOutlookAccount, outlookReconciliationKey } from "./reconcile";

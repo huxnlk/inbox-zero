@@ -25,12 +25,18 @@ const reply = {
 } as any;
 
 function provider(from = "Jay Reddy <jreddy@example.com>") {
+  const inbound = getMockParsedMessage({
+    id: "inbound-1",
+    internalDate: String(sentAt.getTime() - 60_000),
+    labelIds: ["INBOX"],
+    headers: { from, "message-id": "<inbound-1@example.com>" } as any,
+  });
   return {
-    getMessage: vi
+    getMessage: vi.fn().mockResolvedValue(inbound),
+    getThread: vi
       .fn()
-      .mockResolvedValue(
-        getMockParsedMessage({ id: "inbound-1", headers: { from } as any }),
-      ),
+      .mockResolvedValue({ id: "thread-1", messages: [inbound] }),
+    isSentMessage: vi.fn((m: any) => m.labelIds?.includes("SENT") ?? false),
   };
 }
 
@@ -44,7 +50,12 @@ describe("learnFromReplyToFiledThread", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(isRuleGeneratedMessage).mockResolvedValue(false);
-    prisma.executedRule.findFirst.mockResolvedValue(filed as any);
+    prisma.executedRule.findFirst.mockImplementation(async (args: any) =>
+      typeof args.where.messageId === "string" &&
+      args.where.messageId !== filed.messageId
+        ? null
+        : (filed as any),
+    );
   });
 
   it("records the reply as a correction of the latest filing in the thread", async () => {
@@ -72,7 +83,7 @@ describe("learnFromReplyToFiledThread", () => {
         orderBy: { createdAt: "desc" },
       }),
     );
-    expect(p.getMessage).toHaveBeenCalledWith("inbound-1");
+    expect(p.getThread).toHaveBeenCalledWith("thread-1", { complete: true });
     expect(recordLabelRemovalLearning).toHaveBeenCalledWith(
       expect.objectContaining({
         sender: "jreddy@example.com",
@@ -98,7 +109,7 @@ describe("learnFromReplyToFiledThread", () => {
       logger,
     });
 
-    expect(p.getMessage).not.toHaveBeenCalled();
+    expect(p.getThread).not.toHaveBeenCalled();
     expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
   });
 
@@ -139,6 +150,145 @@ describe("learnFromReplyToFiledThread", () => {
       logger,
     });
 
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("does not penalize an older filing when the reply concerns newer unfiled mail", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: String(sentAt.getTime() - 1000),
+        labelIds: ["INBOX"],
+        headers: {
+          from: "other@example.com",
+          "message-id": "<inbound-2@example.com>",
+        } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: reply,
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("uses a genuine reply reference rather than unrelated later thread mail", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: String(sentAt.getTime() - 1000),
+        labelIds: ["INBOX"],
+        headers: {
+          from: "other@example.com",
+          "message-id": "<inbound-2@example.com>",
+        } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: {
+        ...reply,
+        headers: { ...reply.headers, "in-reply-to": "<inbound-1@example.com>" },
+      },
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).toHaveBeenCalledTimes(1);
+  });
+  it("does not infer a filing correction from an unknown reply reference", async () => {
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: {
+        ...reply,
+        headers: { ...reply.headers, "in-reply-to": "<other@example.com>" },
+      },
+      provider: provider(),
+      logger,
+    });
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("learns an explicit reply to an older filed message when a later filing exists", async () => {
+    prisma.executedRule.findFirst
+      .mockResolvedValueOnce({ ...filed, messageId: "inbound-2" } as any)
+      .mockResolvedValueOnce(filed as any);
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: String(sentAt.getTime() - 1000),
+        labelIds: ["INBOX"],
+        headers: {
+          from: "other@example.com",
+          "message-id": "<inbound-2@example.com>",
+        } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: {
+        ...reply,
+        headers: { ...reply.headers, "in-reply-to": "<inbound-1@example.com>" },
+      },
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messageId: "inbound-1",
+        ruleId: filed.rule.id,
+      }),
+    );
+  });
+  it("does not guess a reply target when the newest incoming timestamps tie", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages.push({
+      ...thread.messages[0],
+      id: "inbound-2",
+      headers: {
+        ...thread.messages[0].headers,
+        "message-id": "<inbound-2@example.com>",
+      },
+    });
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: reply,
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
+  it("orders native Microsoft ISO dates before inferring the newest inbound reply target", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages[0].internalDate = new Date(
+      sentAt.getTime() - 60_000,
+    ).toISOString();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: new Date(sentAt.getTime() - 1000).toISOString(),
+        labelIds: ["INBOX"],
+        headers: { from: "other@example.com" } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: { ...reply, internalDate: sentAt.toISOString() },
+      provider: p,
+      logger,
+    });
     expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
   });
 });

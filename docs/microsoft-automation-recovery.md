@@ -45,3 +45,11 @@ public webhook transport. An HTTP-200 process check alone is insufficient.
 For rollback, stop the new worker and restore the previous immutable web image
 and queue environment. Retain Redis data and failed jobs for investigation.
 No database migration or additional Microsoft permission is required.
+
+## Response and writing-style learning
+
+Sent processing commits its processed marker only after filing-correction learning and core reply tracking succeed. Busy leases and transient learning/tracking failures remain retryable; independent draft/follow-up cleanup does not erase successful tracking. Reply corrections require the actual reply reference, or the latest incoming message from a complete conversation, to match a successfully filed message.
+
+After completed Microsoft reconciliation, existing writing-style analysis refreshes a separate per-account inferred style cache at most daily. It reads at most60 recent Sent messages, analyzes at most20 own-authored samples from the last90days, and requires at least5 new samples. Existing account/AI eligibility is checked before reading bodies; rule-generated mail, bulk unsubscribe mail, quoted/forwarded content and signatures are excluded from style samples. Analysis treats samples as untrusted data. Only style traits are retained, without quoted examples. Explicit writing instructions and existing draft-edit memories are preserved and take priority. No automatic sending or drafting is enabled.
+
+Native automation health reports style-learning status, timestamps and sample count without style text or message content. A configured writing profile whose learning check is older than48hours requires attention. Sparse Sent activity reports awaiting samples rather than inventing a learned habit.

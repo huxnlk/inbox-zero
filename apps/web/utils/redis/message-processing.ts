@@ -1,3 +1,4 @@
+import { redis } from "@/utils/redis";
 import { createScopedLogger } from "@/utils/logger";
 import {
   acquireOwnedLock,
@@ -51,6 +52,13 @@ export async function acquireOutboundMessageLock({
     key: getOutboundMessageKey({ emailAccountId, messageId }),
     processingTtlSeconds: OUTBOUND_PROCESSING_TTL_SECONDS,
   });
+}
+
+export async function isOutboundMessageProcessed(identity: OutboundMessageKey) {
+  return (
+    (await redis.get(getOutboundMessageKey(identity))) ===
+    OUTBOUND_PROCESSED_STATUS
+  );
 }
 
 export async function markOutboundMessageProcessed({

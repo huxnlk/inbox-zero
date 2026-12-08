@@ -1,3 +1,4 @@
+import { refreshSentWritingStyle } from "@/utils/ai/knowledge/sent-writing-style";
 import { createManagedOutlookSubscription } from "@/utils/outlook/subscription-manager";
 import { createEmailProvider } from "@/utils/email/provider";
 import prisma from "@/utils/prisma";
@@ -192,6 +193,7 @@ export async function reconcileOutlookAccount(
       more ||= page.hasMore;
     }
     if (more) await enqueueOutlookReconciliation(emailAccountId);
+    else await refreshSentWritingStyle(emailAccountId, logger);
     return { continuationQueued: more };
   } finally {
     await clearOwnedLock({ key: lockKey, lockToken });
