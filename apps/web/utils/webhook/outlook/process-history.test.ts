@@ -35,7 +35,9 @@ vi.mock("@/utils/email/provider", () => ({
   createEmailProvider: vi.fn(),
 }));
 
-vi.mock("@/utils/redis", () => ({ redis: { set: vi.fn(), eval: vi.fn() } }));
+vi.mock("@/utils/redis", () => ({
+  redis: { set: vi.fn(), get: vi.fn(), eval: vi.fn() },
+}));
 
 vi.mock("@/utils/webhook/process-history-item", () => ({
   processHistoryItem: vi.fn(),
@@ -82,7 +84,11 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(redis.get).mockResolvedValue(null);
     const locks = new Map<string, unknown>();
+    vi.mocked(redis.get).mockImplementation(
+      async (key) => locks.get(String(key)) ?? null,
+    );
     vi.mocked(redis.set).mockImplementation(async (key, value) => {
       if (locks.has(key)) return null;
       locks.set(key, value);
@@ -91,7 +97,8 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
     vi.mocked(redis.eval).mockImplementation(async (_script, keys, args) => {
       const key = String(keys[0]);
       if (locks.get(key) !== args[0]) return 0;
-      locks.delete(key);
+      if (args.length > 1) locks.set(key, args[1]);
+      else locks.delete(key);
       return 1;
     });
 
@@ -399,6 +406,28 @@ describe("Outlook processHistoryForUser - Folder Filtering", () => {
     });
     expect(learnFromOutlookLabelRemoval).not.toHaveBeenCalled();
   });
+  it.each([
+    ["INBOX"],
+    ["SENT"],
+  ])("completes duplicate durable work after successful processing in %s", async (...labels) => {
+    vi.mocked(createEmailProvider).mockResolvedValue({
+      getMessage: vi
+        .fn()
+        .mockResolvedValue(getMockParsedMessage({ labelIds: labels })),
+    } as any);
+    vi.mocked(redis.set).mockResolvedValue(null);
+    vi.mocked(redis.get).mockResolvedValue("processed");
+    const result = await processHistoryForUser({
+      subscriptionId: "sub",
+      resourceData: mockResourceData,
+      retryOnFailure: true,
+      logger,
+    });
+    expect(await result.json()).toEqual({ ok: true });
+    expect(processHistoryItem).not.toHaveBeenCalled();
+    expect(learnFromOutlookLabelRemoval).not.toHaveBeenCalled();
+  });
+
   it("defers a busy lock rather than completing durable work", async () => {
     vi.mocked(createEmailProvider).mockResolvedValue({
       getMessage: vi

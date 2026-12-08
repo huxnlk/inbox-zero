@@ -248,7 +248,7 @@ export async function processHistoryForUser({
             );
           },
         );
-        if (result.skipped && retryOnFailure)
+        if (result.skipped && !result.completed && retryOnFailure)
           throw new Error("Outlook message is being processed; retry later");
         if (result.skipped)
           logger.info("Skipping. Message already being processed.");
