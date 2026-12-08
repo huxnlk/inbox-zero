@@ -268,4 +268,27 @@ describe("learnFromReplyToFiledThread", () => {
     });
     expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
   });
+  it("orders native Microsoft ISO dates before inferring the newest inbound reply target", async () => {
+    const p = provider();
+    const thread = await p.getThread();
+    thread.messages[0].internalDate = new Date(
+      sentAt.getTime() - 60_000,
+    ).toISOString();
+    thread.messages.push(
+      getMockParsedMessage({
+        id: "inbound-2",
+        internalDate: new Date(sentAt.getTime() - 1000).toISOString(),
+        labelIds: ["INBOX"],
+        headers: { from: "other@example.com" } as any,
+      }),
+    );
+    await learnFromReplyToFiledThread({
+      emailAccountId: "account-1",
+      userEmail: "robbie@example.com",
+      message: { ...reply, internalDate: sentAt.toISOString() },
+      provider: p,
+      logger,
+    });
+    expect(recordLabelRemovalLearning).not.toHaveBeenCalled();
+  });
 });

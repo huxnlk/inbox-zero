@@ -232,4 +232,15 @@ describe("native Sent writing-style refresh", () => {
     });
     expect(await getObservedSentWritingStyle(account.id)).toBeNull();
   });
+  it("learns from the ISO timestamp format returned by Microsoft Sent mail", async () => {
+    getSentMessages.mockResolvedValue(
+      messages().map((message) => ({
+        ...message,
+        internalDate: new Date(Number(message.internalDate)).toISOString(),
+      })),
+    );
+    await refreshSentWritingStyle(account.id, logger);
+    expect(aiAnalyzeWritingStyle).toHaveBeenCalledTimes(1);
+    expect(states.get(sentWritingStyleKey(account.id)).status).toBe("learned");
+  });
 });

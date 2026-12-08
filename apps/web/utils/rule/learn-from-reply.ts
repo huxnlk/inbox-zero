@@ -115,14 +115,26 @@ export async function learnFromReplyToFiledThread({
         (item) => item.headers["message-id"]?.trim() === replyReference,
       )
     : incoming.sort(
-        (a, b) => Number(b.internalDate) - Number(a.internalDate),
+        (a, b) =>
+          internalDateToDate(b.internalDate, {
+            fallbackToNow: false,
+          }).getTime() -
+          internalDateToDate(a.internalDate, {
+            fallbackToNow: false,
+          }).getTime(),
       )[0];
   // A later unfiled message or an unresolved reference says nothing about this filing.
   if (!filedMessage) return;
   if (
     !replyReference &&
     incoming.filter(
-      (item) => Number(item.internalDate) === Number(filedMessage.internalDate),
+      (item) =>
+        internalDateToDate(item.internalDate, {
+          fallbackToNow: false,
+        }).getTime() ===
+        internalDateToDate(filedMessage.internalDate, {
+          fallbackToNow: false,
+        }).getTime(),
     ).length > 1
   )
     return;

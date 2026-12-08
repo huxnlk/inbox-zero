@@ -1,3 +1,4 @@
+import { internalDateToDate } from "@/utils/date";
 import { createEmailProvider } from "@/utils/email/provider";
 import { extractEmailAddress } from "@/utils/email";
 import { aiAnalyzeWritingStyle } from "@/utils/ai/knowledge/writing-style";
@@ -89,7 +90,9 @@ export async function refreshSentWritingStyle(
     const sent = await provider.getSentMessages(60);
     const samples = [];
     for (const message of selectWritingStyleSampleMessages(sent)) {
-      const sentAt = Number(message.internalDate);
+      const sentAt = internalDateToDate(message.internalDate, {
+        fallbackToNow: false,
+      }).getTime();
       if (
         !Number.isFinite(sentAt) ||
         sentAt < Date.now() - 90 * 24 * 60 * 60_000 ||
