@@ -61,33 +61,37 @@ export async function learnFromReplyToFiledThread({
   if (!Number.isFinite(sentAt.getTime())) return;
 
   // A filing is only a candidate until the actual reply target is checked.
-  const filed = await prisma.executedRule.findFirst({
-    where: {
-      emailAccountId,
-      threadId: message.threadId,
-      messageId: { not: message.id },
-      status: ExecutedRuleStatus.APPLIED,
-      createdAt: {
-        lte: sentAt,
-        gte: new Date(
-          sentAt.getTime() - REPLY_CORRECTION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
-        ),
-      },
-      ruleId: { not: null },
-      actionItems: {
-        some: {
-          type: ActionType.MOVE_FOLDER,
-          executionStatus: ExecutedActionStatus.SUCCEEDED,
+  const findFiling = (messageId?: string) =>
+    prisma.executedRule.findFirst({
+      where: {
+        emailAccountId,
+        threadId: message.threadId,
+        messageId: messageId ?? { not: message.id },
+        status: ExecutedRuleStatus.APPLIED,
+        createdAt: {
+          lte: sentAt,
+          gte: new Date(
+            sentAt.getTime() -
+              REPLY_CORRECTION_WINDOW_DAYS * 24 * 60 * 60 * 1000,
+          ),
+        },
+        ruleId: { not: null },
+        actionItems: {
+          some: {
+            type: ActionType.MOVE_FOLDER,
+            executionStatus: ExecutedActionStatus.SUCCEEDED,
+          },
         },
       },
-    },
-    orderBy: { createdAt: "desc" },
-    select: {
-      messageId: true,
-      threadId: true,
-      rule: { select: { id: true, systemType: true } },
-    },
-  });
+      orderBy: { createdAt: "desc" },
+      select: {
+        messageId: true,
+        threadId: true,
+        rule: { select: { id: true, systemType: true } },
+      },
+    });
+
+  let filed = await findFiling();
 
   if (!filed?.rule) return;
 
@@ -114,7 +118,17 @@ export async function learnFromReplyToFiledThread({
         (a, b) => Number(b.internalDate) - Number(a.internalDate),
       )[0];
   // A later unfiled message or an unresolved reference says nothing about this filing.
-  if (!filedMessage || filedMessage.id !== filed.messageId) return;
+  if (!filedMessage) return;
+  if (
+    !replyReference &&
+    incoming.filter(
+      (item) => Number(item.internalDate) === Number(filedMessage.internalDate),
+    ).length > 1
+  )
+    return;
+  if (filedMessage.id !== filed.messageId)
+    filed = await findFiling(filedMessage.id);
+  if (!filed?.rule) return;
   const sender = extractEmailAddress(filedMessage.headers.from || "");
   if (!sender || sender.toLowerCase() === userEmail.toLowerCase()) return;
 

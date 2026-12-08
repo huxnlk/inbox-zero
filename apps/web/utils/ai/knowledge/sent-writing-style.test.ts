@@ -224,4 +224,12 @@ describe("native Sent writing-style refresh", () => {
     const emails = vi.mocked(aiAnalyzeWritingStyle).mock.calls[0][0].emails;
     expect(emails.some((email) => email.id === forwarded.id)).toBe(false);
   });
+  it("does not retain inferred guidance after the configured profile is removed", async () => {
+    states.set(sentWritingStyleKey(account.id), {
+      status: "no_profile",
+      style: "Old inferred style",
+      checkedAt: new Date().toISOString(),
+    });
+    expect(await getObservedSentWritingStyle(account.id)).toBeNull();
+  });
 });

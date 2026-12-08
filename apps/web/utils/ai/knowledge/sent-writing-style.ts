@@ -165,6 +165,7 @@ export async function getObservedSentWritingStyle(emailAccountId: string) {
     sentWritingStyleKey(emailAccountId),
   );
   return state?.status !== "account_ineligible" &&
+    state?.status !== "no_profile" &&
     typeof state?.style === "string"
     ? state.style
     : null;
