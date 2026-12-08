@@ -131,6 +131,7 @@ import {
 } from "@/utils/email";
 import {
   getOrCreateOutlookFolderIdByName,
+  findOutlookFolderByName,
   getOutlookFolderTree,
   getOutlookChildFolders,
   flattenOutlookFolders,
@@ -2721,6 +2722,15 @@ export class OutlookProvider implements EmailProvider {
       emailAccountId,
       logger: this.logger,
     });
+  }
+
+  async getFolderIdByName(folderName: string): Promise<string | null> {
+    const folder = await findOutlookFolderByName(
+      this.client,
+      folderName,
+      this.logger,
+    );
+    return folder?.id ?? null;
   }
 
   async getOrCreateFolderIdByName(folderName: string): Promise<string> {

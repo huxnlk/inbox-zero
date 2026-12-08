@@ -257,6 +257,56 @@ describe("runActionFunction", () => {
     expect(client.moveThreadToFolder).not.toHaveBeenCalled();
   });
 
+  it("files by folder name using an existing folder and never creates one", async () => {
+    const client = createMockEmailProvider();
+    vi.mocked(client.getFolderIdByName).mockResolvedValue("existing-fyi");
+
+    await runActionFunction({
+      client,
+      email,
+      emailAccount,
+      action: {
+        id: "move-by-name",
+        type: ActionType.MOVE_FOLDER,
+        folderId: null,
+        folderName: "2: FYI",
+      },
+      executedRule: { id: "execution-current" } as never,
+      logger,
+    });
+
+    expect(client.getFolderIdByName).toHaveBeenCalledExactlyOnceWith("2: FYI");
+    expect(client.getOrCreateFolderIdByName).not.toHaveBeenCalled();
+    expect(client.moveMessagesToFolder).toHaveBeenCalledExactlyOnceWith(
+      [email.id],
+      "existing-fyi",
+    );
+  });
+
+  it("fails without creating a folder or moving when the named folder is missing", async () => {
+    const client = createMockEmailProvider();
+    vi.mocked(client.getFolderIdByName).mockResolvedValue(null);
+
+    await expect(
+      runActionFunction({
+        client,
+        email,
+        emailAccount,
+        action: {
+          id: "move-by-name",
+          type: ActionType.MOVE_FOLDER,
+          folderId: null,
+          folderName: "Deleted Folder",
+        },
+        executedRule: { id: "execution-current" } as never,
+        logger,
+      }),
+    ).rejects.toThrow("Folder not found: Deleted Folder");
+
+    expect(client.getOrCreateFolderIdByName).not.toHaveBeenCalled();
+    expect(client.moveMessagesToFolder).not.toHaveBeenCalled();
+  });
+
   it.each([
     "STARRED",
     "protected-category-id",

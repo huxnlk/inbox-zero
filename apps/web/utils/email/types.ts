@@ -352,6 +352,8 @@ export interface EmailProvider {
     nextPageToken?: string;
   }>;
   getOrCreateFolderIdByName(folderName: string): Promise<string>;
+  // Lookup only: never creates a folder. Null when no folder has that name.
+  getFolderIdByName(folderName: string): Promise<string | null>;
   getOrCreateInboxZeroLabel(key: InboxZeroLabel): Promise<EmailLabel>;
   getOriginalMessage(
     originalMessageId: string | undefined,

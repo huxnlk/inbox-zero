@@ -2207,6 +2207,11 @@ export class GmailProvider implements EmailProvider {
     this.logger.warn("Moving messages to folders is not supported for Gmail");
   }
 
+  async getFolderIdByName(_folderName: string): Promise<string | null> {
+    this.logger.warn("Moving to folder is not supported for Gmail");
+    return null;
+  }
+
   async getOrCreateFolderIdByName(_folderName: string): Promise<string> {
     this.logger.warn("Moving to folder is not supported for Gmail");
     return "";

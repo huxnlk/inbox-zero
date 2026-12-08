@@ -575,11 +575,12 @@ const move_folder: ActionFunction<{
     }
 
     logger.info("Resolving folder name to ID", { folderName: args.folderName });
-    folderIdToUse = await client.getOrCreateFolderIdByName(args.folderName);
+    // Automatic filing never creates a folder. A missing folder fails the action,
+    // so the matched batch keeps the message in the Inbox for a person to file.
+    folderIdToUse = await client.getFolderIdByName(args.folderName);
 
     if (!folderIdToUse) {
-      logger.error("Failed to resolve folder", { folderName: args.folderName });
-      return;
+      throw new Error(`Folder not found: ${args.folderName}`);
     }
   }
 
