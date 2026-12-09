@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { z } from "zod";
 
 const {
   handleRequest,
@@ -343,6 +344,66 @@ describe("MCP tool permissions and rule writes", () => {
     await expect(
       tool({ query: "x", emailAccountId: "account_1" }),
     ).rejects.toThrow("Missing required permission");
+    expect(resolveMcpEmailAccount).not.toHaveBeenCalled();
+  });
+});
+
+describe("open_mail account selection", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(isMcpServerEnabledForUser).mockResolvedValue(true);
+    vi.mocked(getMailClientResourceUri).mockReturnValue("ui://mail/client");
+  });
+
+  it("rejects a missing or empty selector through the registered schema", async () => {
+    await getTool("open_mail", ["mcp:read"]);
+    const registration = registerTool.mock.calls.find(
+      ([name]) => name === "open_mail",
+    )!;
+    const schema = z.object(registration[1].inputSchema);
+    expect(schema.safeParse({}).success).toBe(false);
+    expect(schema.safeParse({ emailAccountId: "" }).success).toBe(false);
+  });
+
+  it("rejects a foreign account before returning client content", async () => {
+    vi.mocked(resolveMcpEmailAccount).mockRejectedValueOnce(
+      new Error("Email account not found for the authenticated user."),
+    );
+    const tool = await getTool("open_mail", ["mcp:read"]);
+    await expect(tool({ emailAccountId: "foreign" })).rejects.toThrow(
+      "not found for the authenticated user",
+    );
+    expect(resolveMcpEmailAccount).toHaveBeenCalledWith({
+      userId: "user_1",
+      emailAccountId: "foreign",
+    });
+    expect(createEmailProvider).not.toHaveBeenCalled();
+  });
+
+  it("returns the explicitly owned account and requested thread", async () => {
+    vi.mocked(resolveMcpEmailAccount).mockResolvedValueOnce({
+      id: "owned",
+      email: "user@example.com",
+      name: null,
+      provider: "microsoft",
+    });
+    const tool = await getTool("open_mail", ["mcp:read"]);
+    await expect(
+      tool({ emailAccountId: "owned", threadId: "thread-1" }),
+    ).resolves.toMatchObject({
+      structuredContent: { emailAccountId: "owned", threadId: "thread-1" },
+    });
+    expect(resolveMcpEmailAccount).toHaveBeenCalledWith({
+      userId: "user_1",
+      emailAccountId: "owned",
+    });
+  });
+
+  it("checks scope before resolving the selected account", async () => {
+    const tool = await getTool("open_mail", ["mcp:write"]);
+    await expect(tool({ emailAccountId: "owned" })).rejects.toThrow(
+      "Missing required permission",
+    );
     expect(resolveMcpEmailAccount).not.toHaveBeenCalled();
   });
 });

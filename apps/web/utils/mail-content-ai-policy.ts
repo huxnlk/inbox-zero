@@ -1,6 +1,6 @@
 import { env } from "@/env";
 
-// Deployment policy for reading mail content into AI analysis.
+// Deployment policy for reading mail content in account assessment actions.
 // Checked before any provider read or model call.
 export function isMailContentAiAllowed(emailAccountId: string): boolean {
   const setting = env.MAIL_CONTENT_AI_ALLOWED_ACCOUNTS?.trim();
