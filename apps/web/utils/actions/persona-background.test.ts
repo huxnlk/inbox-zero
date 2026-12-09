@@ -107,7 +107,9 @@ describe("background persona scheduling", () => {
     });
     prisma.emailAccount.update.mockResolvedValue({ id: "account-1" } as never);
     mocks.getAccount.mockResolvedValue({ id: "account-1", user: {} });
-    mocks.validateAccess.mockResolvedValue({ emailAccount: { id: "account-1" } });
+    mocks.validateAccess.mockResolvedValue({
+      emailAccount: { id: "account-1" },
+    });
     mocks.getMessages.mockResolvedValue({ messages: [] });
     mocks.getSentMessages.mockResolvedValue([]);
     mocks.createProvider.mockResolvedValue({
