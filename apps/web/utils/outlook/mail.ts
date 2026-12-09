@@ -1,3 +1,12 @@
+import { ResponseType } from "@microsoft/microsoft-graph-client";
+import { env } from "@/env";
+import {
+  createRequesterEnvelope,
+  getRequesterRoute,
+  verifiedMicrosoftRequester,
+  REQUESTER_ATTACHMENT_NAME,
+  REQUESTER_ATTACHMENT_TYPE,
+} from "@/utils/outlook/verified-forward-requester";
 import type { Message, UploadSession } from "@microsoft/microsoft-graph-types";
 import type { OutlookClient } from "@/utils/outlook/client";
 import type { Attachment } from "nodemailer/lib/mailer";
@@ -172,11 +181,55 @@ export async function forwardEmail(
   const bccRecipients = buildGraphRecipients(options.bcc);
   const replyToRecipients = buildGraphRecipients(options.replyTo);
 
-  // Get the original message
-  const originalMessage: Message = await withMicrosoftGraphRetry(
-    () => client.getClient().api(`/me/messages/${options.messageId}`).get(),
-    logger,
+  const requesterRoute = getRequesterRoute(
+    env.FORWARD_REQUESTER_ROUTES,
+    toRecipients.map((r) => r.emailAddress.address),
+    (ccRecipients ?? []).map((r) => r.emailAddress.address),
+    (bccRecipients ?? []).map((r) => r.emailAddress.address),
   );
+  const originalMessage: Message = await withMicrosoftGraphRetry(() => {
+    const request = client.getClient().api(`/me/messages/${options.messageId}`);
+    return requesterRoute
+      ? request
+          .select(
+            "id,conversationId,bodyPreview,body,from,sender,toRecipients,ccRecipients,subject,receivedDateTime,internetMessageId,internetMessageHeaders",
+          )
+          .get()
+      : request.get();
+  }, logger);
+  let requesterEnvelope: Buffer | undefined;
+  if (
+    requesterRoute &&
+    verifiedMicrosoftRequester(originalMessage, requesterRoute) &&
+    (!options.from ||
+      extractEmailAddress(options.from) === requesterRoute.mailbox)
+  ) {
+    const identity = await withMicrosoftGraphRetry(
+      () =>
+        client.getClient().api("/me").select("mail,userPrincipalName").get(),
+      logger,
+    );
+    if (
+      (identity.mail || identity.userPrincipalName)?.toLowerCase() ===
+      requesterRoute.mailbox
+    ) {
+      const mime = await withMicrosoftGraphRetry(
+        () =>
+          client
+            .getClient()
+            .api(`/me/messages/${options.messageId}/$value`)
+            .responseType(ResponseType.ARRAYBUFFER)
+            .get(),
+        logger,
+      );
+      requesterEnvelope = await createRequesterEnvelope({
+        original: originalMessage,
+        mime: Buffer.from(mime),
+        route: requesterRoute,
+        mailbox: (identity.mail || identity.userPrincipalName).toLowerCase(),
+      });
+    }
+  }
 
   const message: ParsedMessage = {
     id: originalMessage.id || "",
@@ -235,6 +288,21 @@ export async function forwardEmail(
         }),
     logger,
   );
+
+  if (requesterEnvelope) {
+    await addAttachmentsToDraft({
+      client,
+      draftId: forwardDraft.id || "",
+      logger,
+      attachments: [
+        {
+          filename: REQUESTER_ATTACHMENT_NAME,
+          contentType: REQUESTER_ATTACHMENT_TYPE,
+          content: requesterEnvelope,
+        },
+      ],
+    });
+  }
 
   await withMicrosoftGraphWriteRetry(
     () =>
