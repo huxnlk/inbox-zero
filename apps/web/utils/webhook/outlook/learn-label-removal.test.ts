@@ -64,7 +64,10 @@ describe("learnFromOutlookLabelRemoval", () => {
         id: "message-123",
         threadId: "thread-123",
         labelIds: ["INBOX"],
-        headers: { from: "sender@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "sender@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
@@ -98,7 +101,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -125,7 +131,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -147,7 +156,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -199,7 +211,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       parentFolderId: "inbox",
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -233,7 +248,10 @@ describe("learnFromOutlookLabelRemoval", () => {
         threadId: "thread-123",
         labelIds: ["INBOX"],
         parentFolderId: "inbox-folder-id",
-        headers: { from: "colleague@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "colleague@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
@@ -264,7 +282,10 @@ describe("learnFromOutlookLabelRemoval", () => {
         threadId: "thread-123",
         labelIds: ["SENT"],
         parentFolderId: "sent-folder-id",
-        headers: { from: "colleague@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "colleague@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
@@ -295,7 +316,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       parentFolderId: "folder-cold-email",
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -322,7 +346,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -349,7 +376,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: undefined,
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -376,7 +406,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -411,7 +444,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       threadId: "thread-123",
       labelIds: undefined,
       parentFolderId: undefined,
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -445,7 +481,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -480,7 +519,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -508,7 +550,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter-id"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({

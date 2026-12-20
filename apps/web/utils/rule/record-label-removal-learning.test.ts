@@ -1,3 +1,4 @@
+import type { Prisma } from "@/generated/prisma/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ClassificationFeedbackEventType,
@@ -28,6 +29,18 @@ vi.mock("@/utils/rule/classification-feedback", () => ({
     .mockResolvedValue({ createdAt: new Date("2026-01-01T12:00:00Z") }),
 }));
 
+// Exercise the awaited results without emulating Prisma's fluent query client.
+const countFeedback = vi.mocked<
+  (args?: Prisma.ClassificationFeedbackCountArgs) => Promise<number>
+>(prisma.classificationFeedback.count);
+const firstFeedback = vi.mocked<
+  (
+    args?: Prisma.ClassificationFeedbackFindFirstArgs,
+  ) => Promise<{ id: string } | null>
+>(prisma.classificationFeedback.findFirst);
+const deletePatterns = vi.mocked<
+  (args?: Prisma.GroupItemDeleteManyArgs) => Promise<{ count: number }>
+>(prisma.groupItem.deleteMany);
 const logger = createTestLogger();
 
 const removal = {
@@ -245,7 +258,7 @@ describe("recordLabelRemovalLearning", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-01-01T12:30:00Z"));
     const firstRemovalAt = new Date("2026-01-01T11:55:00Z");
-    prisma.classificationFeedback.findFirst.mockImplementation(async (args) => {
+    firstFeedback.mockImplementation(async (args) => {
       const cutoff = (args?.where?.createdAt as { lt: Date }).lt;
       return firstRemovalAt < cutoff ? earlierRemoval : null;
     });
@@ -281,7 +294,7 @@ describe("recordLabelRemovalLearning", () => {
   it("includes sweep feedback saved by concurrent handlers after this removal", async () => {
     const laterRemovalAt = new Date("2026-01-01T12:00:01Z");
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
-    prisma.classificationFeedback.count.mockImplementation(async (args) => {
+    countFeedback.mockImplementation(async (args) => {
       const bounds = args?.where?.createdAt as { gte: Date; lte?: Date };
       return bounds.lte && laterRemovalAt > bounds.lte
         ? 1
@@ -309,14 +322,14 @@ describe("recordLabelRemovalLearning", () => {
     let learned = false;
     let count = 1;
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
-    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    countFeedback.mockImplementation(async () => count);
     prisma.classificationFeedback.findMany.mockResolvedValue([
       { messageId: removal.messageId },
     ] as never);
     vi.mocked(saveLearnedPattern).mockImplementation(async () => {
       learned = true;
     });
-    prisma.groupItem.deleteMany.mockImplementation(async () => {
+    deletePatterns.mockImplementation(async () => {
       learned = false;
       return { count: 1 };
     });
@@ -341,7 +354,7 @@ describe("recordLabelRemovalLearning", () => {
       releaseSave = resolve;
     });
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
-    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    countFeedback.mockImplementation(async () => count);
     prisma.classificationFeedback.findMany.mockResolvedValue([
       { messageId: removal.messageId },
     ] as never);
@@ -350,7 +363,7 @@ describe("recordLabelRemovalLearning", () => {
       await heldSave;
       learned = true;
     });
-    prisma.groupItem.deleteMany.mockImplementation(async () => {
+    deletePatterns.mockImplementation(async () => {
       learned = false;
       return { count: 1 };
     });
@@ -394,7 +407,7 @@ describe("recordLabelRemovalLearning", () => {
     let count = 1;
     let learned = false;
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
-    prisma.classificationFeedback.count.mockImplementation(async () => count);
+    countFeedback.mockImplementation(async () => count);
     prisma.classificationFeedback.findMany.mockResolvedValue([
       { messageId: removal.messageId },
     ] as never);
@@ -402,7 +415,7 @@ describe("recordLabelRemovalLearning", () => {
       count = BULK_LABEL_REMOVAL_THRESHOLD;
       learned = true;
     });
-    prisma.groupItem.deleteMany.mockImplementation(async (args) => {
+    deletePatterns.mockImplementation(async (args) => {
       const bounds = args?.where?.createdAt as { gte: Date; lte?: Date };
       if (
         lateSaveAt >= bounds.gte &&
@@ -421,7 +434,7 @@ describe("recordLabelRemovalLearning", () => {
   it("does not count unrelated future corrections when retrying valid old learning", async () => {
     const laterUnrelatedAt = new Date("2026-01-02T12:00:00Z");
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
-    prisma.classificationFeedback.count.mockImplementation(async (args) => {
+    countFeedback.mockImplementation(async (args) => {
       const bounds = args?.where?.createdAt as { gte: Date; lte?: Date };
       return bounds.lte && laterUnrelatedAt > bounds.lte
         ? 1

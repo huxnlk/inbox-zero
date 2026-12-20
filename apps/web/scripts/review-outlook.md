@@ -23,7 +23,17 @@ Open Mailbox review from the Microsoft account sidebar. The signed-in account an
 
 The default protected category is `Follow up`. A private account profile may override it with `respondCategory`. Forward status remains unconfirmed without a verified receipt. Learning shows repeated evidence for a person to inspect. No rule is published automatically.
 
+## Recovery and review
+
+In the open review, refresh runs every 15 minutes. Sync warnings include missing, unfinished, invalid and stale Inbox or Sent checkpoints. Permission indicators come from the current identity-matched Microsoft access token after a successful profile check. Opaque tokens show unknown. This is display evidence only. The follow-up list combines open thread trackers, flagged or response-category messages and direct Inbox conversations at least one day old. Review suggestions never resolve commitments automatically.
+
+For Microsoft Inbox-only automation, direct replies with reply or reference headers stay in the Inbox during automatic folder moves. This includes automated replies with those headers. Outlook removals and replies to filed mail record feedback without making permanent sender changes. Earlier exclusions remain intact.
+
+Use a single scheduler. An existing authenticated dispatcher can continue to call the Outlook reconciliation cron. For a standalone worker, disable the previous dispatcher first and enable `OUTLOOK_RECONCILE_SCHEDULER=true` on the worker consuming the reconciliation queue. It checks every minute with a four-minute Redis lease. Keep backup quiescence and health checks independent of dispatch. Test recovery with the old dispatcher stopped. On rollback, stop the internal timer before resuming the old dispatcher. Neither mode requires a task manager.
+
 ## Optional Outlook draft profile
+
+The JSON file can hold a single profile or an array. All account IDs, provider object IDs and addresses must be unique. A missing account has no managed profile. Invalid or ambiguous files fail closed. Check the active profile for every enabled mailbox. Use the new and reply variants for that identity only.
 
 Keep `OUTLOOK_DRAFT_PROFILE_FILE` unset until isolated acceptance. Point it at a private read-only JSON file outside the checkout available to both web and worker. Match `accountId`, `objectId` and `address` exactly to the account, Microsoft identity and primary address. Provide trusted `instructions`, CSS `style`, optional `avoid` substrings and distinct `new` and `reply` objects. Each contains trusted HTML with an outer Signature id, a unique `cid` referenced by the HTML and a base64 PNG in `png`. Forwards use the short reply signature. Never put real profile data in source or diagnostic output.
 

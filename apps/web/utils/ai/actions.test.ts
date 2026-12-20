@@ -123,15 +123,18 @@ describe("runActionFunction", () => {
     textHtml: "<p>Please send the lease packet.</p>",
     snippet: "",
     attachments: [],
+    inline: [],
+    historyId: "history",
+    date: "2026-01-01T12:00:00Z",
+    subject: "Property documents",
     internalDate: "1700000000000",
-  } as ParsedMessage;
+  } satisfies ParsedMessage;
 
   beforeEach(() => {
     vi.clearAllMocks();
     mockEnv.protectedLabelIds = undefined;
     mockEnv.inboxOnly = false;
     vi.mocked(sendColdEmailNotification).mockResolvedValue({ success: true });
-    vi.mocked(prisma.executedAction.update).mockResolvedValue({});
     vi.mocked(getMessagingRuleNotificationResult).mockResolvedValue({
       delivered: true,
       kind: "interactive",
@@ -1163,8 +1166,12 @@ describe("runActionFunction", () => {
           to: "auditor@example.com",
         }),
       );
-      expect(client.forwardEmail.mock.calls[0]?.[1]).not.toHaveProperty("bcc");
-      expect(client.forwardEmail.mock.calls[1]?.[1]).not.toHaveProperty("bcc");
+      expect(
+        vi.mocked(client.forwardEmail).mock.calls[0]?.[1],
+      ).not.toHaveProperty("bcc");
+      expect(
+        vi.mocked(client.forwardEmail).mock.calls[1]?.[1],
+      ).not.toHaveProperty("bcc");
     });
 
     it("preserves successful BCC message IDs when a later send fails", async () => {
