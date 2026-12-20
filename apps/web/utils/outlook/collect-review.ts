@@ -3,6 +3,7 @@
 import prisma from "@/utils/prisma";
 import { fetchMicrosoftGraph } from "@/utils/outlook/oauth";
 import { readWindow } from "@/utils/outlook/review-reader";
+import { activePermissions, followUps, needsRenewal } from "./review-status";
 import { review, type Decision } from "@/utils/outlook/mailbox-review";
 
 export async function collect(
@@ -15,7 +16,12 @@ export async function collect(
   const account = address.toLowerCase();
   const owner = await prisma.emailAccount.findUniqueOrThrow({
     where: { email: account, ...scope },
-    select: { id: true, accountId: true },
+    select: {
+      id: true,
+      accountId: true,
+      watchEmailsSubscriptionId: true,
+      watchEmailsExpirationDate: true,
+    },
   });
   const auth = await prisma.account.findUniqueOrThrow({
     where: { id: owner.accountId },
@@ -166,8 +172,25 @@ export async function collect(
     corrections,
     receipts: [],
   });
+  const trackers = await prisma.threadTracker.findMany({
+    where: { emailAccountId: owner.id, resolved: false },
+    select: { threadId: true, messageId: true, sentAt: true, type: true },
+    orderBy: { sentAt: "asc" },
+    take: 5001,
+  });
+  if (trackers.length > 5000) throw new Error("Review truncated");
+  const follow = followUps(items, decisions, trackers, now, account);
+  const permissions = activePermissions(auth.access_token, providerId, now);
+  const expires = owner.watchEmailsExpirationDate?.getTime();
+  const subscription = {
+    expires,
+    attention: !owner.watchEmailsSubscriptionId || needsRenewal(expires, now),
+  };
   if (scope) {
+    for (const f of follow)
+      entries[f.id] ??= { subject: "", thread: f.thread, at: f.at, read: true };
     const visible = new Set([
+      ...follow.map((f) => f.id),
       ...result.attention.map((x) => x.id),
       ...result.gaps.map((x) => x.id),
       ...result.learning.flatMap((x) => [x.first, x.second]),
@@ -177,5 +200,14 @@ export async function collect(
     for (const id of Object.keys(entries))
       if (!visible.has(id)) delete entries[id];
   }
-  return { start, now, items: items.length, entries, ...result };
+  return {
+    start,
+    now,
+    items: items.length,
+    entries,
+    follow,
+    permissions,
+    subscription,
+    ...result,
+  };
 }

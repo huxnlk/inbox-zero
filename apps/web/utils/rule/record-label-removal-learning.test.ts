@@ -93,6 +93,21 @@ describe("recordLabelRemovalLearning", () => {
     expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
+  it("keeps shared mailbox sweeps and repeated corrections in review", async () => {
+    prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
+    for (let i = 0; i < 12; i++)
+      await recordLabelRemovalLearning({
+        ...removal,
+        systemType: null,
+        threadId: String(i),
+        messageId: String(i),
+        filingCorrected: true,
+        reviewOnly: true,
+      });
+    expect(saveClassificationFeedback).toHaveBeenCalledTimes(12);
+    expect(removeAiLearnedPattern).not.toHaveBeenCalled();
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
+  });
   it("learns an exclusion for a custom rule whose filing was put back in the Inbox twice", async () => {
     prisma.classificationFeedback.findFirst.mockResolvedValue(earlierRemoval);
 

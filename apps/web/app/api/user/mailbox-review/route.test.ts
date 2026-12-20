@@ -14,6 +14,19 @@ vi.mock("@/utils/outlook/draft-profile", () => ({
   draftProfile: () => ({ respondCategory: "Protected" }),
 }));
 import { GET } from "./route";
+vi.mock("@/utils/redis", () => ({
+  redis: {
+    get: async (key: string) => ({
+      initialized: key === "aINBOX",
+      pending: false,
+      lastProgressAt: new Date().toISOString(),
+      cursor: "private",
+    }),
+  },
+}));
+vi.mock("@/utils/outlook/reconcile", () => ({
+  outlookReconciliationKey: (id: string, folder: string) => id + folder,
+}));
 const call = (scope = "a") =>
   (GET as unknown as (r: unknown) => Promise<Response>)({
     url: `https://example.org/?scope=${scope}`,
@@ -30,7 +43,14 @@ it("binds the scoped cache key to the authenticated owner", async () => {
   collect.mockResolvedValue({ items: 3 });
   const result = await call();
   expect(result.headers.get("Cache-Control")).toContain("no-store");
-  expect(await result.json()).toEqual({ items: 3 });
+  expect(await result.json()).toEqual({
+    items: 3,
+    profileReady: false,
+    sync: [
+      { folder: "INBOX", attention: false },
+      { folder: "SENT", attention: true },
+    ],
+  });
   expect(lookup).toHaveBeenCalledWith(
     expect.objectContaining({ where: { id: "a", userId: "u" } }),
   );

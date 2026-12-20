@@ -73,14 +73,65 @@ export async function startWorkerRuntime({
     `[worker] started with queues: ${workers.map((worker) => worker.name).join(", ")}`,
   );
 
+  const timer =
+    env.OUTLOOK_RECONCILE_SCHEDULER === "true" &&
+    workers.some((worker) => worker.name === "outlook-reconcile")
+      ? startReconciliationTimer({ connection, config, fetchImpl })
+      : null;
   return {
     connection,
     workers,
     async close() {
+      if (timer) clearInterval(timer);
       await Promise.allSettled(workers.map((worker) => worker.close()));
       await connection.quit();
     },
   };
+}
+
+// Only one scheduling owner per deployment. A short lease expires after
+// crashes, so a replacement worker can pick up the next reconciliation.
+export async function scheduleReconciliation({
+  connection,
+  config,
+  fetchImpl,
+}) {
+  if (
+    (await connection.set(
+      "outlook-reconcile:scheduler",
+      "active",
+      "EX",
+      240,
+      "NX",
+    )) !== "OK"
+  )
+    return false;
+  const response = await fetchImpl(
+    `${config.internalApiUrl}/api/cron/outlook-reconcile`,
+    {
+      method: "POST",
+      redirect: "error",
+      headers: { [INTERNAL_API_KEY_HEADER]: config.internalApiKey },
+      signal: AbortSignal.timeout(30_000),
+    },
+  );
+  if (!response.ok)
+    throw new Error(`Reconciliation scheduling failed (${response.status})`);
+  const result = await response.json();
+  if (!Number.isSafeInteger(result.queuedAccounts) || result.queuedAccounts < 0)
+    throw new Error("Invalid reconciliation acknowledgement");
+  return true;
+}
+
+function startReconciliationTimer(options) {
+  const run = () =>
+    scheduleReconciliation(options).catch(() =>
+      logError("Reconciliation scheduler unavailable"),
+    );
+  run();
+  const interval = setInterval(run, 60_000);
+  interval.unref();
+  return interval;
 }
 
 export async function forwardJob({

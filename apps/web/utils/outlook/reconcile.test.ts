@@ -47,6 +47,8 @@ describe("durable Microsoft reconciliation", () => {
     vi.resetAllMocks();
     mocks.account.mockResolvedValue({
       id: "te",
+      watchEmailsSubscriptionId: "live",
+      watchEmailsExpirationDate: new Date(Date.now() + 86_400_000),
       email: "te@example.com",
       account: { provider: "microsoft", disconnectedAt: null },
     });
@@ -205,6 +207,28 @@ describe("durable Microsoft reconciliation", () => {
       "renewal failed",
     );
     expect(mocks.sync).not.toHaveBeenCalled();
+  });
+  it.each([
+    "bad",
+    new Date(Date.now() + 86_400_000).toISOString(),
+  ])("recovers an invalid maintenance timestamp %s", async (lastRenewedAt) => {
+    mocks.get.mockImplementation(async (key) =>
+      key.startsWith("outlook-maintenance:") ? { lastRenewedAt } : null,
+    );
+    await reconcileOutlookAccount("te", logger);
+    expect(mocks.renew).toHaveBeenCalledTimes(1);
+  });
+  it("repairs an expiring subscription even with a fresh maintenance stamp", async () => {
+    mocks.account.mockResolvedValueOnce({
+      id: "second",
+      watchEmailsSubscriptionId: "sub",
+      watchEmailsExpirationDate: new Date(Date.now() + 120_000),
+      account: { provider: "microsoft", disconnectedAt: null },
+    });
+    await reconcileOutlookAccount("second", logger);
+    expect(mocks.renew).toHaveBeenCalledWith(
+      expect.objectContaining({ emailAccountId: "second" }),
+    );
   });
   it("does not overlap account sync jobs", async () => {
     mocks.lock.mockResolvedValue(null);

@@ -3,8 +3,23 @@ import { useState } from "react";
 import { ArrowUpRightIcon, RefreshCwIcon, SearchIcon } from "lucide-react";
 import type { collect } from "@/utils/outlook/collect-review";
 import { prefixPath } from "@/utils/path";
-export type Snapshot = Awaited<ReturnType<typeof collect>>;
+export type Snapshot = Awaited<ReturnType<typeof collect>> & {
+  sync?: { folder: string; attention: boolean }[];
+  profileReady?: boolean;
+};
 type Labels = Record<
+  | "sync"
+  | "drafts"
+  | "follow"
+  | "action"
+  | "reply"
+  | "pending"
+  | "permissions"
+  | "connection"
+  | "unknown"
+  | "active"
+  | "warning"
+  | "due"
   | "title"
   | "short"
   | "priority"
@@ -33,7 +48,14 @@ type Labels = Record<
   | "description",
   string
 >;
-type Group = "short" | "all" | "gaps" | "forwards" | "learning" | "errors";
+type Group =
+  | "short"
+  | "all"
+  | "gaps"
+  | "forwards"
+  | "learning"
+  | "errors"
+  | "follow";
 type Row = { id: string; label: string; second?: string };
 export function groupRows(data: Snapshot, l: Labels): Record<Group, Row[]> {
   const d = data.digest;
@@ -48,6 +70,21 @@ export function groupRows(data: Snapshot, l: Labels): Record<Group, Row[]> {
   ];
   return {
     short,
+    follow: (data.follow ?? []).map((f) => ({
+      id: f.id,
+      label: [
+        f.kind === "NEEDS_ACTION"
+          ? l.action
+          : f.kind === "NEEDS_REPLY"
+            ? l.reply
+            : f.kind === "AWAITING"
+              ? l.pending
+              : l.review,
+        f.due ? `${l.due} ${new Date(f.due).toLocaleDateString()}` : "",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+    })),
     all: data.attention.map((a) => ({
       id: a.id,
       label: a.laterSent
@@ -146,10 +183,68 @@ export function ReviewPanel({
           </p>
         ) : data && rows ? (
           <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            <div
+              className="flex flex-wrap gap-3 text-sm"
+              role={
+                data.subscription?.attention ||
+                data.sync?.some((s) => s.attention) ||
+                !data.profileReady ||
+                data.errors.length ||
+                !data.permissions?.send ||
+                !data.permissions?.readWrite
+                  ? "alert"
+                  : "status"
+              }
+            >
+              <span>
+                {l.connection} ·{" "}
+                {data.subscription?.attention
+                  ? l.warning
+                  : data.subscription?.expires
+                    ? new Date(data.subscription.expires).toLocaleString()
+                    : l.unknown}
+              </span>
+              <span>
+                {l.permissions} ·{" "}
+                {["Mail.ReadWrite", "Mail.Send"]
+                  .map(
+                    (name, i) =>
+                      name +
+                      " " +
+                      (!data.permissions
+                        ? l.unknown
+                        : (
+                              i
+                                ? data.permissions.send
+                                : data.permissions.readWrite
+                            )
+                          ? l.active
+                          : l.warning),
+                  )
+                  .join(" · ")}
+              </span>
+              <span>
+                {l.sync} ·{" "}
+                {data.sync
+                  ?.map(
+                    (s) => `${s.folder} ${s.attention ? l.warning : l.active}`,
+                  )
+                  .join(" · ") ?? l.unknown}
+              </span>
+              <span>
+                {l.drafts} · {data.profileReady ? l.active : l.warning}
+              </span>
+              {!!data.errors.length && (
+                <strong className="text-destructive">
+                  {l.warning} · {data.errors.length}
+                </strong>
+              )}
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
               {(
                 [
                   "short",
+                  "follow",
                   "gaps",
                   "forwards",
                   "learning",

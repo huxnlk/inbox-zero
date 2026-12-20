@@ -156,6 +156,7 @@ export async function learnFromReplyToFiledThread({
     threadId: filed.threadId,
     emailAccountId,
     filingCorrected: true,
+    reviewOnly: true,
     logger,
   });
 }

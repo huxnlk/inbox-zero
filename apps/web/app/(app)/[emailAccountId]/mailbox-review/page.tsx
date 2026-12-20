@@ -13,6 +13,7 @@ export default function ReviewPage() {
       : null,
     {
       revalidateOnFocus: false,
+      refreshInterval: 15 * 60_000,
       revalidateOnReconnect: false,
       shouldRetryOnError: false,
       keepPreviousData: false,
@@ -20,6 +21,18 @@ export default function ReviewPage() {
   );
   const labels = {
     title: t`Mailbox review`,
+    drafts: t`Drafts`,
+    sync: t`Sync`,
+    follow: t`Follow-up reminders`,
+    action: t`Action`,
+    reply: t`To Reply`,
+    pending: t`Pending`,
+    permissions: t`Permissions`,
+    connection: t`Connection`,
+    unknown: t`Unknown`,
+    active: t`Active`,
+    warning: t`Needs attention`,
+    due: t`Due date`,
     short: t`Shortlist`,
     priority: t`Priority`,
     unread: t`Unread`,

@@ -1,6 +1,11 @@
 import { Client, type Context } from "@microsoft/microsoft-graph-client";
 import { expect, it, vi } from "vitest";
-import { formatDraft, type DraftProfile } from "./draft-profile";
+import {
+  formatDraft,
+  selectProfile,
+  verifyProfile,
+  type DraftProfile,
+} from "./draft-profile";
 import { managedDraft } from "./managed-draft";
 import type { OutlookClient } from "./client";
 import type { Message } from "@microsoft/microsoft-graph-types";
@@ -18,6 +23,29 @@ const p: DraftProfile = {
   new: signature("full"),
   reply: signature("short"),
 };
+it("isolates identities and rejects ambiguous or swapped profiles", async () => {
+  const b = {
+    ...p,
+    address: "second@example.org",
+    objectId: "second",
+    accountId: "b",
+    new: signature("other"),
+    reply: signature("other-short"),
+  };
+  expect(selectProfile(p, "a")).toEqual(p);
+  expect(selectProfile([p, b], "b")).toEqual(b);
+  expect(selectProfile([b, p], "a")).toEqual(p);
+  expect(selectProfile([p, b], "unknown")).toBeNull();
+  for (const field of ["accountId", "objectId", "address"] as const)
+    expect(() =>
+      selectProfile([p, { ...b, [field]: p[field].toUpperCase() }], "a"),
+    ).toThrow();
+  const client = {
+    getUserProfile: async () => ({ id: b.objectId, mail: b.address }),
+  } as unknown as OutlookClient;
+  await expect(verifyProfile(client, p)).rejects.toThrow();
+  await expect(verifyProfile(client, b)).resolves.toBeUndefined();
+});
 const toRecipients = [{ emailAddress: { address: "person@example.org" } }],
   ccRecipients = [{ emailAddress: { address: "copy@example.org" } }];
 function mock() {

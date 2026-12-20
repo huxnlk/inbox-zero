@@ -139,6 +139,7 @@ export async function learnFromOutlookLabelRemoval({
       ruleId,
       systemType,
       filingCorrected: returnedToInbox,
+      reviewOnly: true,
       messageId: message.id,
       threadId: message.threadId,
       emailAccountId,

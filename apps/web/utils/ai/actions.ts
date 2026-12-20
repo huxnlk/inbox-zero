@@ -586,6 +586,20 @@ const move_folder: ActionFunction<{
 
   if (!folderIdToUse) return;
 
+  // Keep direct replies visible even if a model selects a routine folder.
+  // References also covers clients which omit In-Reply-To.
+  if (
+    client.name === "microsoft" &&
+    env.MICROSOFT_WEBHOOK_INBOX_ONLY &&
+    (email.headers["in-reply-to"]?.trim() ||
+      email.headers.references?.trim()) &&
+    extractEmailAddresses(email.headers.to ?? "").some(
+      (to) => to.toLowerCase() === emailAccount.email.toLowerCase(),
+    )
+  ) {
+    return { skipped: true, reason: "DIRECT_REPLY" };
+  }
+
   const protectedLabels = env.AUTOMATION_PROTECTED_LABEL_IDS?.split(",")
     .map((value) => value.trim())
     .filter(Boolean);

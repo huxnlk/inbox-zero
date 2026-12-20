@@ -50,6 +50,7 @@ export async function getOutlookAutomationHealth() {
       if (
         !account.watchEmailsSubscriptionId ||
         !account.watchEmailsExpirationDate ||
+        !Number.isFinite(account.watchEmailsExpirationDate.getTime()) ||
         account.watchEmailsExpirationDate.getTime() - Date.now() < 60 * 60_000
       )
         accountIssue("subscription_missing_or_expiring");
@@ -107,6 +108,8 @@ export async function getOutlookAutomationHealth() {
       if (
         account.writingStyle &&
         (!style?.checkedAt ||
+          !Number.isFinite(Date.parse(style.checkedAt)) ||
+          Date.parse(style.checkedAt) > Date.now() + 60_000 ||
           Date.now() - Date.parse(style.checkedAt) > 48 * 60 * 60_000)
       )
         accountIssue("writing_style_learning_stale");

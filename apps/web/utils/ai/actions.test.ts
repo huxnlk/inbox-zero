@@ -336,6 +336,34 @@ describe("runActionFunction", () => {
     expect(result).toEqual({ skipped: true, reason: "PROTECTED_LABEL" });
   });
 
+  it.each([
+    "references",
+    "in-reply-to",
+  ])("keeps direct Microsoft replies with %s visible", async (header) => {
+    mockEnv.inboxOnly = true;
+    const client = { ...createMockEmailProvider(), name: "microsoft" as const };
+    const result = await runActionFunction({
+      client,
+      email: {
+        ...email,
+        headers: {
+          ...email.headers,
+          to: `Owner <${emailAccount.email.toUpperCase()}>`,
+          [header]: "<prior@example.org>",
+        },
+      },
+      emailAccount,
+      action: {
+        id: "direct",
+        type: ActionType.MOVE_FOLDER,
+        folderId: "folder",
+      },
+      executedRule: { id: "current" } as never,
+      logger,
+    });
+    expect(result).toEqual({ skipped: true, reason: "DIRECT_REPLY" });
+    expect(client.moveMessagesToFolder).not.toHaveBeenCalled();
+  });
   it("moves an unprotected message after checking its current labels", async () => {
     mockEnv.protectedLabelIds = "STARRED, protected-category-id";
     const client = createMockEmailProvider();

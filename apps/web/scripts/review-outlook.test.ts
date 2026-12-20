@@ -14,6 +14,7 @@ vi.mock("@/utils/prisma", () => ({
     account: { findUniqueOrThrow: mock.account },
     rule: { findFirstOrThrow: mock.first },
     classificationFeedback: { findMany: mock.feedback },
+    threadTracker: { findMany: async () => [] },
     executedRule: { findMany: mock.evaluations },
   },
 }));

@@ -34,6 +34,7 @@ export async function recordLabelRemovalLearning({
   emailAccountId,
   isBulkRemoval,
   filingCorrected,
+  reviewOnly,
   logger,
 }: {
   sender: string | null;
@@ -47,6 +48,7 @@ export async function recordLabelRemovalLearning({
   // or replied to it. Unlike stripping a label, this says the rule should not
   // have taken the message at all, so a custom rule may learn from it too.
   filingCorrected?: boolean;
+  reviewOnly?: boolean;
   logger: Logger;
 }) {
   if (!sender) {
@@ -61,7 +63,7 @@ export async function recordLabelRemovalLearning({
     return;
   }
 
-  if (!systemType) {
+  if (!systemType && !reviewOnly) {
     // Removing a custom rule's label contradicts an inferred sender pattern,
     // but is not strong enough to create a sender exclusion.
     const removedCount = await removeAiLearnedPattern({
@@ -87,6 +89,9 @@ export async function recordLabelRemovalLearning({
   // A custom rule's removed label is a hint only. A custom rule's filing that
   // the user undid is a correction, and a repeated one excludes the
   // sender from that rule, the same as for a learnable system rule.
+  // Shared mailbox activity has no reliable actor. Preserve evidence for
+  // review without adding or removing deterministic sender patterns.
+  if (reviewOnly) return;
   const learnsExclusion = systemType
     ? shouldLearnFromLabelRemoval(systemType)
     : !!filingCorrected;

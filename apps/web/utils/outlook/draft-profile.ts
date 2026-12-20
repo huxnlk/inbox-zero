@@ -24,11 +24,22 @@ const schema = z.object({
   reply: signature,
 });
 export type DraftProfile = z.infer<typeof schema>;
+export function selectProfile(value: unknown, id: string) {
+  const profiles = z
+    .array(schema)
+    .min(1)
+    .parse(Array.isArray(value) ? value : [value]);
+  for (const field of ["accountId", "objectId", "address"] as const) {
+    const keys = profiles.map((p) => p[field].trim().toLowerCase());
+    if (new Set(keys).size !== profiles.length)
+      throw new Error("Ambiguous Outlook profile");
+  }
+  return profiles.find((p) => p.accountId === id) ?? null;
+}
 export function draftProfile(id?: string) {
   const file = process.env.OUTLOOK_DRAFT_PROFILE_FILE;
   if (!file || !id) return null;
-  const p = schema.parse(JSON.parse(readFileSync(file, "utf8")));
-  return p.accountId === id ? p : null;
+  return selectProfile(JSON.parse(readFileSync(file, "utf8")), id);
 }
 export async function verifyProfile(client: OutlookClient, p: DraftProfile) {
   const me = await client.getUserProfile();
