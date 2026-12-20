@@ -1,0 +1,172 @@
+// Explicit, read-only review. Never refresh authorization or change mail here.
+import "dotenv/config";
+import prisma from "@/utils/prisma";
+import { fetchMicrosoftGraph } from "@/utils/outlook/oauth";
+import { readWindow } from "@/utils/outlook/review-reader";
+import { review, type Decision } from "@/utils/outlook/mailbox-review";
+
+export async function collect(args: string[]) {
+  const [address, providerId, respondCategory] = args;
+  if (!address || !providerId || !respondCategory || args.length !== 3)
+    throw new Error("Missing identity");
+  const account = address.toLowerCase();
+  const owner = await prisma.emailAccount.findUniqueOrThrow({
+    where: { email: account },
+    select: { id: true, accountId: true },
+  });
+  const auth = await prisma.account.findUniqueOrThrow({
+    where: { id: owner.accountId },
+    select: {
+      provider: true,
+      providerAccountId: true,
+      disconnectedAt: true,
+      access_token: true,
+    },
+  });
+  if (
+    auth.provider !== "microsoft" ||
+    auth.providerAccountId !== providerId ||
+    auth.disconnectedAt ||
+    !auth.access_token
+  )
+    throw new Error("Account unavailable");
+  const firstRule = await prisma.rule.findFirstOrThrow({
+    where: { emailAccountId: owner.id, enabled: true },
+    orderBy: { createdAt: "asc" },
+    select: { createdAt: true },
+  });
+  const now = Date.now(),
+    start = Math.max(now - 30 * 86_400_000, firstRule.createdAt.getTime());
+  const items = await readWindow({
+    account,
+    providerId,
+    start,
+    now,
+    respondCategory,
+    get: async (path) => {
+      const res = await fetchMicrosoftGraph(path, {
+        method: "GET",
+        redirect: "error",
+        signal: AbortSignal.timeout(15_000),
+        headers: {
+          Authorization: `Bearer ${auth.access_token}`,
+          Prefer: 'IdType="ImmutableId"',
+        },
+      });
+      if (!res.ok) throw new Error("Provider unavailable");
+      return res.json();
+    },
+  });
+  const rows = await prisma.executedRule.findMany({
+    where: {
+      emailAccountId: owner.id,
+      createdAt: { lt: new Date(now) },
+      OR: [
+        { createdAt: { gte: new Date(start) } },
+        { status: { in: ["ERROR", "APPLYING"] } },
+      ],
+    },
+    select: {
+      messageId: true,
+      threadId: true,
+      createdAt: true,
+      status: true,
+      actionItems: {
+        select: {
+          type: true,
+          executionStatus: true,
+          sentMessageIds: true,
+          folderId: true,
+          to: true,
+          cc: true,
+          bcc: true,
+        },
+      },
+    },
+    take: 20_001,
+  });
+  const feedback = await prisma.classificationFeedback.findMany({
+    where: {
+      emailAccountId: owner.id,
+      eventType: "LABEL_REMOVED",
+      createdAt: { gte: new Date(now - 90 * 86_400_000), lt: new Date(now) },
+    },
+    select: {
+      messageId: true,
+      threadId: true,
+      createdAt: true,
+      sender: true,
+      ruleId: true,
+    },
+    take: 10_001,
+  });
+  if (rows.length > 20_000 || feedback.length > 10_000)
+    throw new Error("Review truncated");
+  const decisions: Decision[] = [];
+  for (const r of rows) {
+    const base = {
+      message: r.messageId,
+      thread: r.threadId,
+      at: r.createdAt.getTime(),
+    };
+    if (!r.actionItems.length)
+      decisions.push({
+        ...base,
+        sent: [],
+        kind:
+          r.status === "ERROR"
+            ? "error"
+            : r.status === "APPLYING"
+              ? "pending"
+              : "retain",
+      });
+    for (const a of r.actionItems) {
+      let kind: Decision["kind"] = "retain";
+      if (
+        a.executionStatus === "FAILED" ||
+        (r.status === "ERROR" && a.executionStatus === null)
+      )
+        kind = a.type === "FORWARD" ? "failed" : "error";
+      else if (!a.executionStatus) kind = "pending";
+      else if (a.executionStatus === "SUCCEEDED") {
+        if (a.type === "FORWARD") kind = "forward";
+        if (a.type === "MOVE_FOLDER") kind = "move";
+        if (a.type === "STAR") kind = "priority";
+      }
+      decisions.push({
+        ...base,
+        kind,
+        sent: a.sentMessageIds,
+        targetFolder: a.folderId ?? undefined,
+        destination: a.cc || a.bcc ? undefined : a.to?.trim().toLowerCase(),
+      });
+    }
+  }
+  const corrections = feedback.map((r) => ({
+    message: r.messageId,
+    thread: r.threadId,
+    at: r.createdAt.getTime(),
+    sender: r.sender.toLowerCase(),
+    rule: r.ruleId,
+  }));
+  const result = review({
+    account,
+    now,
+    start,
+    items,
+    decisions,
+    corrections,
+    receipts: [],
+  });
+  return { start, now, items: items.length, ...result };
+}
+if (process.argv[1]?.replaceAll("\\", "/").endsWith("/review-outlook.ts"))
+  collect(process.argv.slice(2))
+    .then((result) => console.log(JSON.stringify(result)))
+    .catch(() => {
+      console.error(
+        "Mailbox review incomplete. Verify account, provider, paging and database availability.",
+      );
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
