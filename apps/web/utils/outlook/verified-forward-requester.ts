@@ -41,8 +41,14 @@ export function getRequesterRoute(
     )
       throw new Error("Invalid requester route configuration");
   }
-  if (to.length !== 1 || cc.length || bcc.length) return;
-  const matches = routes.filter((route) => route.destination === to[0]);
+  const targets = new Set(
+    [...to, ...cc, ...bcc].map((v) => v.trim().toLowerCase()),
+  );
+  const matches = routes.filter((route) =>
+    targets.has(route.destination.trim().toLowerCase()),
+  );
+  if (matches.length && (to.length !== 1 || cc.length || bcc.length))
+    throw new Error("Requester route requires one exclusive recipient");
   if (matches.length > 1)
     throw new Error("Ambiguous requester route configuration");
   return matches[0];

@@ -38,15 +38,32 @@ export async function verifyProfile(client: OutlookClient, p: DraftProfile) {
   )
     throw new Error("Draft account mismatch");
 }
+const quoteSelector =
+  '#divRplyFwdMsg,blockquote,.gmail_quote,[data-email-preserved-kind="quote"]';
+export function activeLogo(html: string, p: DraftProfile) {
+  const $ = load(html);
+  const quote = $(quoteSelector).first();
+  quote.nextAll().remove();
+  quote.remove();
+  const refs = $("img")
+    .toArray()
+    .map((n) => $(n).attr("src"))
+    .filter(
+      (src) => src === `cid:${p.new.cid}` || src === `cid:${p.reply.cid}`,
+    );
+  if (refs.length !== 1)
+    throw new Error("Review existing signature before editing");
+  return refs[0]?.slice(4);
+}
 export function formatDraft(
   html: string,
   p: DraftProfile,
   kind: "new" | "reply",
 ) {
-  const $ = load(html, null, false);
-  const quote = $(
-    '#divRplyFwdMsg,blockquote,.gmail_quote,[data-email-preserved-kind="quote"]',
-  ).first();
+  const $ = load(html);
+  const quote = $(quoteSelector).first();
+  if (quote.is("#divRplyFwdMsg") && quote.prev().is("hr"))
+    quote.prev().remove();
   const history = quote.length
     ? [
         quote,
@@ -104,10 +121,10 @@ export function formatDraft(
     if (el.is("font"))
       el.removeAttr("face").removeAttr("size").removeAttr("color");
   });
-  const authored = $.root().text().toLowerCase();
+  const authored = $("body").text().toLowerCase();
   if (p.avoid?.some((term) => authored.includes(term.toLowerCase())))
     throw new Error("Review draft wording");
-  const body = ($.root().html() ?? "").replace(/(<br\s*\/?>\s*)+$/i, "");
+  const body = ($("body").html() ?? "").replace(/(<br\s*\/?>\s*)+$/i, "");
   return (
     '<div data-managed-body="true" style="' +
     p.style +

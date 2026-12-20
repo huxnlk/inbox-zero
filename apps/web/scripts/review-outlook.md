@@ -30,3 +30,9 @@ Keep `OUTLOOK_DRAFT_PROFILE_FILE` unset until isolated acceptance. Point it at a
 Verify saved copies in a disposable staging mailbox. Check logo rendering, quoted history, attachments, subject, all recipients, unread state and edits from a second client. Native reply creation and attachment updates are separate calls. A failure may leave a partial draft. Inspect Drafts before retrying. An unrecognised existing draft requires manual review. The composer may show the signature only after saving. Style guidance does not guarantee correct facts or approval to send.
 
 Rollback by removing the profile setting from both processes and reverting the review change. Inspect any existing managed drafts before another edit. No database migration or mailbox cleanup is required by this feature.
+
+## Configured requester forwards
+
+Only explicitly configured requester destinations use the signed handoff. For those destinations, mixed recipients or missing identity proof stop the forward before draft creation. After upload, the sender checks the saved destination, empty Cc and Bcc, and the exact envelope bytes before submitting. A failed check can leave an unsent draft. Review the provider state before considering a retry. Keep the receiver's notification hold in place until requester, thread, team, followers and outgoing notifications are independently verified. A valid envelope proves neither ticket creation nor delivery. Unconfigured destinations continue to use the existing forward path.
+
+Managed Outlook edits require a specific version. The active logo is identified separately from quoted logos. A missing content ID, changed message text, unexpected recipient, incomplete attachment page or changed non-inline file list fails readback. File name and size are metadata checks. They do not verify file contents. The approval and send process is separate from draft verification.

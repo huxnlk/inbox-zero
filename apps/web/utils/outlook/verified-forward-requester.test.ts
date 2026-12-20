@@ -51,7 +51,7 @@ describe("verified forwarded requester", () => {
       mime,
       route,
       mailbox: route.mailbox,
-      now: 1800000000000,
+      now: 1_800_000_000_000,
     });
     expect(envelope).toBeDefined();
     const payload = JSON.parse(
@@ -112,7 +112,7 @@ describe("verified forwarded requester", () => {
       }),
     ).toBeUndefined();
   });
-  it("does no route work when disabled or for multi-recipient and other destinations", () => {
+  it("holds mixed recipients only when a configured destination is involved", () => {
     const config = JSON.stringify([route]);
     expect(
       getRequesterRoute(undefined, [route.destination], [], []),
@@ -120,9 +120,18 @@ describe("verified forwarded requester", () => {
     expect(getRequesterRoute(config, [route.destination], [], [])).toEqual(
       route,
     );
+    for (const args of [
+      [[route.destination], ["copy@example.com"], []],
+      [["copy@example.com"], [], [route.destination]],
+      [["copy@example.com", route.destination], [], []],
+    ]) {
+      expect(() =>
+        getRequesterRoute(config, args[0], args[1], args[2]),
+      ).toThrow("exclusive");
+    }
     expect(
-      getRequesterRoute(config, [route.destination], ["copy@example.com"], []),
-    ).toBeUndefined();
+      getRequesterRoute(config, [route.destination.toUpperCase()], [], []),
+    ).toEqual(route);
     expect(
       getRequesterRoute(config, ["other@example.com"], [], []),
     ).toBeUndefined();

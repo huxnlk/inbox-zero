@@ -55,13 +55,35 @@ describe("forwardEmail requester transport", () => {
     const api = (path: string) => {
       const request = {
         select: () => request,
+        expand: () => request,
         responseType: () => request,
-        get: async () =>
-          path === "/me"
-            ? { mail: fixture.route.mailbox }
-            : path.endsWith("/$value")
-              ? mime
-              : original,
+        get: async () => {
+          if (path === "/me/messages/forward") {
+            order.push("inspect");
+            return {
+              id: "forward",
+              isDraft: true,
+              toRecipients: [
+                { emailAddress: { address: fixture.route.destination } },
+              ],
+              ccRecipients: [],
+              bccRecipients: [],
+              attachments: [
+                {
+                  id: "proof",
+                  name: attachment?.name,
+                  contentType: attachment?.contentType,
+                },
+              ],
+            };
+          }
+          if (path === "/me/messages/forward/attachments/proof/$value") {
+            order.push("verify");
+            return Buffer.from(attachment?.contentBytes ?? "", "base64");
+          }
+          if (path === "/me") return { mail: fixture.route.mailbox };
+          return path.endsWith("/$value") ? mime : original;
+        },
         patch: async () => {
           order.push("patch");
           return {};
@@ -95,7 +117,13 @@ describe("forwardEmail requester transport", () => {
       },
       createTestLogger(),
     );
-    expect(order).toEqual(["patch", "attach", "send-boundary-intercepted"]);
+    expect(order).toEqual([
+      "patch",
+      "attach",
+      "inspect",
+      "verify",
+      "send-boundary-intercepted",
+    ]);
     expect(attachment?.name).toBe("aatuti-requester-v1.json");
     const envelope = JSON.parse(
       Buffer.from(attachment!.contentBytes, "base64").toString(),

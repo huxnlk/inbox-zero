@@ -1,6 +1,16 @@
-import type { Message, Recipient } from "@microsoft/microsoft-graph-types";
+import { load } from "cheerio";
+import type {
+  FileAttachment,
+  Message,
+  Recipient,
+} from "@microsoft/microsoft-graph-types";
 import type { OutlookClient } from "./client";
-import { type DraftProfile, formatDraft, verifyProfile } from "./draft-profile";
+import {
+  activeLogo,
+  type DraftProfile,
+  formatDraft,
+  verifyProfile,
+} from "./draft-profile";
 
 type Recipients = Pick<
   Message,
@@ -47,16 +57,26 @@ export async function managedDraft(
     !input.forward
   )
     throw new Error("Review subject wording");
+  if (
+    input.edit &&
+    (!input.edit.id ||
+      !input.edit.version.trim() ||
+      input.edit.version.trim() === "*")
+  )
+    throw new Error("Draft version required");
   await verifyProfile(client, p);
   const graph = client.getClient();
   const source = input.reply || input.forward;
   const path = (id: string) => `/me/messages/${encodeURIComponent(id)}`;
+  const expand =
+    "attachments($select=id,isInline,name,size,microsoft.graph.fileAttachment/contentId)";
   const sourceMessage: Message | undefined = source
     ? await graph
         .api(path(source))
         .select(
           "conversationId,isRead,subject,from,replyTo,toRecipients,ccRecipients",
         )
+        .expand(expand)
         .get()
     : undefined;
   if (
@@ -75,16 +95,22 @@ export async function managedDraft(
       .select(
         "id,isDraft,conversationId,subject,body,toRecipients,ccRecipients,bccRecipients",
       )
-      .expand("attachments($select=id,isInline,name)")
+      .expand(expand)
       .get();
+  let files = input.forward ? fileList(sourceMessage) : [];
+  let subject = input.subject;
   if (id) {
     const old = await inspect(id);
     if (old.isDraft !== true || !old.conversationId)
       throw new Error("Draft no longer editable");
     expectedThread = old.conversationId;
+    files = fileList(old);
+    subject ??= old.subject ?? undefined;
+    for (const field of fields) recipients[field] ??= old[field] ?? [];
     const ids = inlineIds(old);
-    if (ids.includes(p.reply.cid)) kind = "reply";
-    if (ids.filter((x) => x === p.new.cid || x === p.reply.cid).length !== 1)
+    const active = activeLogo(old.body?.content ?? "", p);
+    if (active === p.reply.cid) kind = "reply";
+    if (ids.filter((x) => x === active).length !== 1)
       throw new Error("Review existing signature before editing");
     if (kind === "reply") {
       verifyRecipients(recipients, old);
@@ -114,6 +140,7 @@ export async function managedDraft(
         throw new Error("Draft thread mismatch");
       id = draft.id;
       if (input.reply) {
+        subject = draft.subject ?? undefined;
         const sender = sourceMessage?.replyTo?.length
           ? sourceMessage.replyTo
           : [sourceMessage?.from ?? {}];
@@ -166,6 +193,14 @@ export async function managedDraft(
     }
     if (!id) throw new Error("Draft id unavailable");
     const saved = await inspect(id);
+    const html = saved.body?.content ?? "";
+    if (
+      (subject !== undefined && saved.subject !== subject) ||
+      JSON.stringify(fileList(saved)) !== JSON.stringify(files) ||
+      activeLogo(html, p) !== sig.cid ||
+      (content !== undefined && bodyText(content) !== bodyText(html))
+    )
+      throw new Error("Draft content or attachment mismatch");
     if (
       saved.id !== id ||
       !saved.isDraft ||
@@ -175,6 +210,7 @@ export async function managedDraft(
       !saved.body?.content?.includes(`cid:${sig.cid}`)
     )
       throw new Error("Draft readback failed");
+    for (const field of fields) recipients[field] ??= [];
     verifyRecipients(recipients, saved);
     return { id };
   } finally {
@@ -185,5 +221,22 @@ export async function managedDraft(
 function inlineIds(message: Message) {
   return (message.attachments ?? [])
     .filter((a) => a.isInline)
-    .map((a) => a.name?.replace(/\.png$/i, ""));
+    .map((a: FileAttachment) => a.contentId);
+}
+function bodyText(html: string) {
+  const $ = load(html);
+  $("script,style").remove();
+  return $("body").text().replace(/\s+/g, " ").trim();
+}
+function fileList(message?: Message) {
+  if (
+    !message ||
+    "attachments@odata.nextLink" in message ||
+    !Array.isArray(message.attachments)
+  )
+    throw new Error("Incomplete draft attachment list");
+  return message.attachments
+    .filter((a) => !a.isInline)
+    .map((a) => JSON.stringify([a.name, a.size]))
+    .sort();
 }
