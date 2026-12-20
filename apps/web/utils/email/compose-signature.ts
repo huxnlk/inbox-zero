@@ -1,3 +1,4 @@
+import { draftProfile } from "@/utils/outlook/draft-profile";
 import { env } from "@/env";
 import prisma from "@/utils/prisma";
 import { SafeError } from "@/utils/error";
@@ -36,6 +37,8 @@ export async function getComposeSignature({
   });
   if (!emailAccount) throw new SafeError("Email account not found");
 
+  const profile = draftProfile(emailAccountId);
+  if (profile) return { signatureHtml: "", footerHtml: "", signatures: [] };
   const signatureHtml =
     emailAccount.signature ||
     (await getProviderDefaultSignature({

@@ -7,9 +7,11 @@ from the connected account, requires one sender matching From in an allowed doma
 one Exchange Organization AuthAs=Internal, one configured CrossTenant ID and one
 Organization AuthSource under prod.outlook.com. It verifies the connected mailbox with
 Graph /me, fetches that same immutable original as MIME and checks its From/Message-ID.
-Missing, duplicate, anonymous, wrong-tenant or ambiguous evidence produces an ordinary
-forward without an identity assertion. No subject/body keywords or Reply-To values grant
-identity. This relies on Exchange's authenticated transport and header firewall; trusted
+For a configured destination, mixed recipients or missing, duplicate, anonymous,
+wrong-tenant or ambiguous evidence stop the forward. Before submission the producer
+checks the saved recipients and reads back the exact envelope bytes. Other destinations
+retain ordinary forwarding. Subject, body and Reply-To never grant identity.
+This relies on Exchange's authenticated transport and header firewall. Trusted
 inbound connectors must not misclassify anonymous/external mail as internal.
 
 The producer attaches application/vnd.aatuti.requester+json, named

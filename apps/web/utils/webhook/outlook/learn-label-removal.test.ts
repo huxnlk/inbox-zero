@@ -8,7 +8,6 @@ import {
   ActionType,
   ExecutedActionStatus,
   ExecutedRuleStatus,
-  GroupItemSource,
   SystemType,
 } from "@/generated/prisma/enums";
 import { getMockParsedMessage } from "@/__tests__/mocks/email-provider.mock";
@@ -65,7 +64,10 @@ describe("learnFromOutlookLabelRemoval", () => {
         id: "message-123",
         threadId: "thread-123",
         labelIds: ["INBOX"],
-        headers: { from: "sender@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "sender@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
@@ -84,7 +86,7 @@ describe("learnFromOutlookLabelRemoval", () => {
     expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
-  it("learns exclusion when a previously applied label is removed", async () => {
+  it("records review evidence when a previously applied label is removed", async () => {
     vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
       {
         rule: {
@@ -99,7 +101,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -108,21 +113,11 @@ describe("learnFromOutlookLabelRemoval", () => {
       logger,
     });
 
-    expect(saveLearnedPattern).toHaveBeenCalledWith(
-      expect.objectContaining({
-        emailAccountId: "email-account-123",
-        from: "sender@example.com",
-        ruleId: "rule-1",
-        exclude: true,
-        messageId: "message-123",
-        threadId: "thread-123",
-        reason: "Label removed",
-        source: GroupItemSource.LABEL_REMOVED,
-      }),
-    );
+    expect(prisma.classificationFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
-  it("drops the AI-learned pattern when a custom rule's label is removed", async () => {
+  it("preserves the AI-learned pattern when a custom rule's label is removed", async () => {
     vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
       {
         rule: { id: "rule-custom", systemType: null },
@@ -136,7 +131,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -148,11 +146,8 @@ describe("learnFromOutlookLabelRemoval", () => {
     expect(
       vi.mocked(prisma.executedRule.findMany).mock.calls[0][0]?.where,
     ).not.toHaveProperty("rule");
-    expect(removeAiLearnedPattern).toHaveBeenCalledWith({
-      emailAccountId: "email-account-123",
-      from: "sender@example.com",
-      ruleId: "rule-custom",
-    });
+    expect(prisma.classificationFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(removeAiLearnedPattern).not.toHaveBeenCalled();
     expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
@@ -161,7 +156,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -191,7 +189,7 @@ describe("learnFromOutlookLabelRemoval", () => {
     );
   });
 
-  it("learns exclusion when a MOVE_FOLDER action no longer matches parent folder", async () => {
+  it("records review evidence when a MOVE_FOLDER action no longer matches parent folder", async () => {
     vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
       {
         rule: {
@@ -213,7 +211,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       parentFolderId: "inbox",
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -222,19 +223,11 @@ describe("learnFromOutlookLabelRemoval", () => {
       logger,
     });
 
-    expect(saveLearnedPattern).toHaveBeenCalledWith(
-      expect.objectContaining({
-        emailAccountId: "email-account-123",
-        from: "sender@example.com",
-        ruleId: "rule-1",
-        exclude: true,
-        messageId: "message-123",
-        threadId: "thread-123",
-      }),
-    );
+    expect(prisma.classificationFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
-  it("learns a sender exclusion when a custom folder rule's filing is put back in the Inbox", async () => {
+  it("records a correction when a custom folder rule's filing is put back in the Inbox", async () => {
     vi.mocked(prisma.executedRule.findMany).mockResolvedValue([
       {
         rule: { id: "rule-fyi", systemType: null },
@@ -255,20 +248,17 @@ describe("learnFromOutlookLabelRemoval", () => {
         threadId: "thread-123",
         labelIds: ["INBOX"],
         parentFolderId: "inbox-folder-id",
-        headers: { from: "colleague@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "colleague@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
     });
 
-    expect(saveLearnedPattern).toHaveBeenCalledWith(
-      expect.objectContaining({
-        from: "colleague@example.com",
-        ruleId: "rule-fyi",
-        exclude: true,
-        reason: "Filing corrected",
-      }),
-    );
+    expect(prisma.classificationFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
   it("does not learn an exclusion for a custom folder rule when the message is not in the Inbox root", async () => {
@@ -292,7 +282,10 @@ describe("learnFromOutlookLabelRemoval", () => {
         threadId: "thread-123",
         labelIds: ["SENT"],
         parentFolderId: "sent-folder-id",
-        headers: { from: "colleague@example.com" },
+        headers: {
+          ...getMockParsedMessage().headers,
+          from: "colleague@example.com",
+        },
       }),
       emailAccountId: "email-account-123",
       logger,
@@ -323,7 +316,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       parentFolderId: "folder-cold-email",
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -350,7 +346,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -377,7 +376,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: undefined,
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -404,7 +406,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -439,7 +444,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       threadId: "thread-123",
       labelIds: undefined,
       parentFolderId: undefined,
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -473,7 +481,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -482,10 +493,8 @@ describe("learnFromOutlookLabelRemoval", () => {
       logger,
     });
 
-    expect(saveLearnedPattern).toHaveBeenCalledTimes(1);
-    expect(saveLearnedPattern).toHaveBeenCalledWith(
-      expect.objectContaining({ ruleId: "rule-1" }),
-    );
+    expect(prisma.classificationFeedback.upsert).toHaveBeenCalledTimes(1);
+    expect(saveLearnedPattern).not.toHaveBeenCalled();
   });
 
   it("does not learn when name-only action resolves to an existing label id", async () => {
@@ -510,7 +519,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({
@@ -538,7 +550,10 @@ describe("learnFromOutlookLabelRemoval", () => {
       id: "message-123",
       threadId: "thread-123",
       labelIds: ["INBOX", "label-newsletter-id"],
-      headers: { from: "sender@example.com" },
+      headers: {
+        ...getMockParsedMessage().headers,
+        from: "sender@example.com",
+      },
     });
 
     await learnFromOutlookLabelRemoval({

@@ -237,6 +237,8 @@ const parsedEnv = createEnv({
       .enum(["created", "created,updated"])
       .default("created,updated"),
     MICROSOFT_WEBHOOK_INBOX_ONLY: booleanString.default(false),
+    OUTLOOK_DRAFT_PROFILE_FILE: z.string().optional(),
+    OUTLOOK_RECONCILE_SCHEDULER: booleanString.default(false),
     AUTOMATION_PROTECTED_LABEL_IDS: z.string().optional(),
 
     SENTRY_AUTH_TOKEN: z.string().optional(),

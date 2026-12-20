@@ -1,4 +1,5 @@
 import { getObservedSentWritingStyle } from "@/utils/ai/knowledge/sent-writing-style";
+import { draftProfile } from "@/utils/outlook/draft-profile";
 import type { ParsedMessage } from "@/utils/types";
 import { internalDateToDate, sortByInternalDate } from "@/utils/date";
 import { getEmailForLLM } from "@/utils/get-email-from-message";
@@ -428,6 +429,7 @@ async function generateDraftContent(
     });
   }
 
+  const profile = draftProfile(emailAccount.id);
   // 3. Draft reply
   const { reply, confidence, attribution } = await aiDraftReplyWithConfidence({
     messages,
@@ -439,12 +441,14 @@ async function generateDraftContent(
     emailHistoryContext,
     senderReplyExamples: senderReplyExamples?.content ?? null,
     calendarAvailability,
-    writingStyle,
-    learnedWritingStyle:
-      [emailAccountSettings?.learnedWritingStyle, observedSentStyle]
-        .filter(Boolean)
-        .join("\n\n") || null,
-    hasConfiguredSignature: !!emailAccountSettings?.signature?.trim(),
+    writingStyle: profile?.instructions ?? writingStyle,
+    learnedWritingStyle: profile
+      ? null
+      : [emailAccountSettings?.learnedWritingStyle, observedSentStyle]
+          .filter(Boolean)
+          .join("\n\n") || null,
+    hasConfiguredSignature:
+      !!profile || !!emailAccountSettings?.signature?.trim(),
     mcpContext: mcpResult?.response || null,
     meetingContext,
     recordedMeetingContext,

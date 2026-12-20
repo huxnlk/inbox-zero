@@ -48,6 +48,28 @@ describe("Microsoft automation operational health", () => {
   it("accepts a quiet mailbox when server reconciliation is current", async () => {
     expect((await getOutlookAutomationHealth()).status).toBe("healthy");
   });
+  it("keeps aged failures visible separately from retryable incidents", async () => {
+    m.count.mockImplementation(async ({ where }) =>
+      where.status === "ERROR" &&
+      where.createdAt.lt &&
+      where.emailAccountId === "a"
+        ? 5
+        : 0,
+    );
+    const health = await getOutlookAutomationHealth();
+    expect(health.accounts[0]).toMatchObject({
+      historicalErrors: 5,
+      failedActions: 0,
+    });
+    expect(health.status).toBe("healthy");
+  });
+  it.each([
+    "invalid",
+    "2999-01-01",
+  ])("rejects impossible progress %s", async (lastProgressAt) => {
+    m.get.mockResolvedValue({ lastProgressAt });
+    expect((await getOutlookAutomationHealth()).status).toBe("attention");
+  });
   it("does not hide failed durable work behind a current checkpoint", async () => {
     m.queues.mockResolvedValue([
       {

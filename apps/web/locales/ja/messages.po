@@ -1554,6 +1554,7 @@ msgstr "すべて"
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/SenderPanel.tsx
 #: app/(app)/[emailAccountId]/mail/MailShell.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/illustrations/SplitInboxIllustration.tsx
 #: components/DatePickerWithRange.tsx
 msgid "All"
@@ -2141,6 +2142,7 @@ msgstr "添付ファイルのプレビュー"
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeAttachmentList.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: components/SideNav.tsx
 msgid "Attachments"
 msgstr "添付ファイル"
@@ -4611,6 +4613,10 @@ msgstr "配信先"
 msgid "Delivery options"
 msgstr "配信オプション"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Delivery unconfirmed"
+msgstr "配信未確認"
+
 #: components/ai-elements/tool.tsx
 msgid "Denied"
 msgstr "拒否済み"
@@ -5719,6 +5725,10 @@ msgstr "スニペットの更新中にエラーが発生しました"
 msgid "Error: {error}"
 msgstr "エラー:{error}"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Errors"
+msgstr "エラー"
+
 #: utils/automation-jobs/defaults.ts
 msgid "Evening"
 msgstr "夕方"
@@ -5850,6 +5860,7 @@ msgstr "選択範囲を上に拡張"
 msgid "Extra Content"
 msgstr "追加コンテンツ"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/meetings/recording-status.ts
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 #: components/BulkArchiveCards.tsx
@@ -6470,6 +6481,10 @@ msgstr "{to}に転送"
 #: components/assistant-chat/tools.tsx
 msgid "Forwarded to {recipient}"
 msgstr "{recipient}に転送しました"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Forwards"
+msgstr "転送"
 
 #. placeholder {0}: fetchedSignatures.length
 #: app/(app)/[emailAccountId]/assistant/settings/PersonalSignatureSetting.tsx
@@ -8142,6 +8157,10 @@ msgstr "先週"
 msgid "Last year"
 msgstr "昨年"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Later sent mail"
+msgstr "後から送信したメール"
+
 #: hooks/useCommandPaletteCommands.ts
 msgid "Layout, tabs and bundles"
 msgstr "レイアウト、タブ、バンドル"
@@ -8195,6 +8214,10 @@ msgstr "学習済みパターンは、AIがメール履歴から学習したパ�
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 msgid "Learned patterns aren't available for this rule type."
 msgstr "このルールタイプでは学習済みパターンは利用できません。"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Learning"
+msgstr "学習"
 
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
@@ -8338,6 +8361,7 @@ msgid "Loader"
 msgstr "ローダー"
 
 #: app/(app)/[emailAccountId]/mail/MailReaderPane.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Loading"
 msgstr "読み込み中"
 
@@ -8448,6 +8472,11 @@ msgstr "メールのセットアップ"
 #: app/(app)/[emailAccountId]/compose/useComposeDraft.ts
 msgid "Mailbox draft creation could not be confirmed. Check Drafts in Gmail or Outlook; your message is still saved on this device."
 msgstr "メールボックスでの下書き作成を確認できませんでした。GmailまたはOutlookの下書きを確認してください。メッセージはこのデバイスに保存されています。"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+#: components/SideNav.tsx
+msgid "Mailbox review"
+msgstr "メールボックスの確認"
 
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 msgid "Make sure your Drive connection contains PDF files or folders."
@@ -8854,6 +8883,10 @@ msgstr "最小の事前通知は0時間以上にしてください。"
 #: app/(app)/[emailAccountId]/briefs/TimeDurationSetting.tsx
 msgid "minutes"
 msgstr "分"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Missing decisions"
+msgstr "判定なし"
 
 #: components/assistant-chat/message-part.tsx
 msgid "Missing delete rule confirmation details"
@@ -9525,6 +9558,10 @@ msgstr "宛先なし"
 msgid "No response time data available for this period."
 msgstr "この期間の返信時間データはありません。"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "No results"
+msgstr "結果なし"
+
 #: components/CommandK.tsx
 msgid "No results found."
 msgstr "結果が見つかりません。"
@@ -10082,6 +10119,10 @@ msgstr "その他"
 msgid "Other category"
 msgstr "その他のカテゴリ"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Other copy found"
+msgstr "別のコピーあり"
+
 #: app/(app)/[emailAccountId]/cold-email-blocker/TestRules.tsx
 msgid "Our AI determined this is not a cold email!"
 msgstr "AIがコールドメールではないと判断しました!"
@@ -10101,6 +10142,10 @@ msgstr "AIアシスタントが組み込まれた、私たちのメールアプ�
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Outreach"
 msgstr "アウトリーチ"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Outside Inbox"
+msgstr "受信トレイ外"
 
 #: app/(app)/organization/[organizationId]/Members.tsx
 msgid "Owner"
@@ -10482,6 +10527,10 @@ msgstr "メイン"
 #: app/(app)/[emailAccountId]/mail/ThreadActionsMenu.tsx
 msgid "Print"
 msgstr "印刷"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Priority"
+msgstr "優先度"
 
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Probably Safe"
@@ -10871,6 +10920,10 @@ msgstr "紹介リンクをクリップボードにコピーしました!"
 msgid "Referral signature setting updated!"
 msgstr "紹介署名の設定を更新しました!"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Refresh"
+msgstr "更新"
+
 #: app/(app)/shared/[conversationId]/SharedConversationReader.tsx
 msgid "Refresh email"
 msgstr "メールを更新"
@@ -11032,6 +11085,10 @@ msgstr "チャット名を変更"
 #: components/PremiumCard.tsx
 msgid "Renew your subscription to continue"
 msgstr "続けるにはサブスクリプションを更新してください"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Repeated forward"
+msgstr "複数回転送"
 
 #: components/assistant-chat/tools.tsx
 msgid "Replied to {recipient}"
@@ -11231,6 +11288,10 @@ msgstr "送信を再試行"
 msgid "Reuse saved replies in drafts by typing / followed by a shortcut."
 msgstr "下書きで / とショートカットを入力すると、保存した返信を再利用できます。"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review"
+msgstr "確認"
+
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Review any emails from questions@pr.com and see if any are about finance. If so, draft a friendly reply that answers the question"
 msgstr "questions@pr.com からのメールを確認し、経理に関するものがないか調べてください。あれば、質問に答える親しみやすい返信の下書きを作成してください"
@@ -11242,6 +11303,10 @@ msgstr "有効にする前に確認"
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Review Recommended"
 msgstr "確認を推奨"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review suggestions only. Opening a conversation takes you to Mail."
+msgstr "確認用の候補です。会話はメールで開きます。"
 
 #: app/(app)/[emailAccountId]/settings/ApiKeysCreateForm.tsx
 msgid "Revoke"
@@ -11546,6 +11611,7 @@ msgstr "{sendAt} に予約中…"
 
 #: app/(app)/[emailAccountId]/mail/MailSearchFilters.tsx
 #: app/(app)/[emailAccountId]/mail/OutlookSearchFilters.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/StepHowYouHeard.tsx
 #: lib/shortcuts/registry.ts
 msgid "Search"
@@ -12269,6 +12335,10 @@ msgstr "短い/展開されたプレビューテキスト"
 msgid "Shortcut"
 msgstr "ショートカット"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Shortlist"
+msgstr "候補"
+
 #: app/(app)/[emailAccountId]/onboarding/StepDraft.tsx
 msgid "Should we draft replies for you?"
 msgstr "返信の下書きを作成しますか?"
@@ -12308,6 +12378,7 @@ msgid "Show matched emails in your digest summary."
 msgstr "一致したメールをダイジェストの要約に表示します。"
 
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Show more"
 msgstr "もっと見る"
 
@@ -12859,6 +12930,7 @@ msgstr "タスク"
 msgid "Teach me how to handle your incoming emails for you"
 msgstr "受信メールの対応方法を教える"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/settings/SettingsContent.tsx
 msgid "Team"
 msgstr "チーム"
@@ -13656,6 +13728,7 @@ msgstr "別のフィルターまたは期間をお試しください。"
 
 #: app/(app)/[emailAccountId]/mail/SenderContextPanel.tsx
 #: app/(app)/[emailAccountId]/mail/ThreadReader.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Try again"
 msgstr "もう一度試す"
 
@@ -13775,6 +13848,7 @@ msgid "Unarchived"
 msgstr "アーカイブを解除しました"
 
 #: app/(app)/[emailAccountId]/calendars/WeeklyHoursEditor.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Unavailable"
 msgstr "利用不可"
 
@@ -13854,6 +13928,7 @@ msgid "Unmute"
 msgstr "ミュート解除"
 
 #: app/(app)/[emailAccountId]/mail/NewSplitDialog.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/stats/EmailsToIncludeFilter.tsx
 #: app/(app)/[emailAccountId]/stats/MainStatChart.tsx
 #: app/(app)/shared/activity/ConversationActivity.tsx

@@ -50,6 +50,7 @@ export async function getOutlookAutomationHealth() {
       if (
         !account.watchEmailsSubscriptionId ||
         !account.watchEmailsExpirationDate ||
+        !Number.isFinite(account.watchEmailsExpirationDate.getTime()) ||
         account.watchEmailsExpirationDate.getTime() - Date.now() < 60 * 60_000
       )
         accountIssue("subscription_missing_or_expiring");
@@ -60,6 +61,8 @@ export async function getOutlookAutomationHealth() {
           );
           if (
             !value?.lastProgressAt ||
+            !Number.isFinite(Date.parse(value.lastProgressAt)) ||
+            Date.parse(value.lastProgressAt) > Date.now() + 60_000 ||
             Date.now() - Date.parse(value.lastProgressAt) > 15 * 60_000
           )
             accountIssue(`reconciliation_stale_${folder.toLowerCase()}`);
@@ -73,13 +76,23 @@ export async function getOutlookAutomationHealth() {
           };
         }),
       );
+      const cutoff = new Date(Date.now() - 24 * 60 * 60_000);
+      // Historical failures are audit evidence. Do not cause endless service
+      // restarts for a delivery already handled outside the mail system.
+      const historicalErrors = await prisma.executedRule.count({
+        where: {
+          emailAccountId: account.id,
+          status: "ERROR",
+          createdAt: { lt: cutoff },
+        },
+      });
       const failedActions = await prisma.executedRule.count({
         where: {
           emailAccountId: account.id,
           OR: [
             {
               status: "ERROR",
-              createdAt: { gte: new Date(Date.now() - 24 * 60 * 60_000) },
+              createdAt: { gte: cutoff },
             },
             {
               status: "APPLYING",
@@ -95,6 +108,8 @@ export async function getOutlookAutomationHealth() {
       if (
         account.writingStyle &&
         (!style?.checkedAt ||
+          !Number.isFinite(Date.parse(style.checkedAt)) ||
+          Date.parse(style.checkedAt) > Date.now() + 60_000 ||
           Date.now() - Date.parse(style.checkedAt) > 48 * 60 * 60_000)
       )
         accountIssue("writing_style_learning_stale");
@@ -104,6 +119,7 @@ export async function getOutlookAutomationHealth() {
         subscriptionExpiry: account.watchEmailsExpirationDate,
         checkpoints,
         failedActions,
+        historicalErrors,
         writingStyleLearning: {
           status: style?.status ?? "not_checked",
           checkedAt: style?.checkedAt,

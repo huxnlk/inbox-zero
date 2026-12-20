@@ -231,6 +231,11 @@ export async function forwardEmail(
     }
   }
 
+  if (requesterRoute && !requesterEnvelope)
+    throw new Error(
+      "Forward held because the configured requester could not be verified",
+    );
+
   const message: ParsedMessage = {
     id: originalMessage.id || "",
     threadId: originalMessage.conversationId || "",
@@ -290,6 +295,7 @@ export async function forwardEmail(
   );
 
   if (requesterEnvelope) {
+    if (!forwardDraft.id) throw new Error("Forward draft unavailable");
     await addAttachmentsToDraft({
       client,
       draftId: forwardDraft.id || "",
@@ -302,6 +308,42 @@ export async function forwardEmail(
         },
       ],
     });
+    const path = `/me/messages/${encodeURIComponent(forwardDraft.id)}`;
+    const saved: Message = await client
+      .getClient()
+      .api(path)
+      .select("id,isDraft,toRecipients,ccRecipients,bccRecipients")
+      .expand("attachments($select=id,name,contentType)")
+      .get();
+    const files = saved.attachments?.filter(
+      (a) =>
+        a.name === REQUESTER_ATTACHMENT_NAME ||
+        a.contentType === REQUESTER_ATTACHMENT_TYPE,
+    );
+    const attachmentId = files?.[0]?.id;
+    if (
+      !requesterRoute ||
+      saved.id !== forwardDraft.id ||
+      !saved.isDraft ||
+      saved.toRecipients?.length !== 1 ||
+      saved.toRecipients[0].emailAddress?.address?.toLowerCase() !==
+        requesterRoute.destination ||
+      !Array.isArray(saved.ccRecipients) ||
+      saved.ccRecipients.length ||
+      !Array.isArray(saved.bccRecipients) ||
+      saved.bccRecipients.length ||
+      "attachments@odata.nextLink" in saved ||
+      files?.length !== 1 ||
+      !attachmentId
+    )
+      throw new Error("Forward held because draft verification failed");
+    const stored = await client
+      .getClient()
+      .api(`${path}/attachments/${encodeURIComponent(attachmentId)}/$value`)
+      .responseType(ResponseType.ARRAYBUFFER)
+      .get();
+    if (!Buffer.from(stored).equals(requesterEnvelope))
+      throw new Error("Forward held because requester attachment changed");
   }
 
   await withMicrosoftGraphWriteRetry(

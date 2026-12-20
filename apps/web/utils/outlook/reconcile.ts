@@ -1,4 +1,5 @@
 import { refreshSentWritingStyle } from "@/utils/ai/knowledge/sent-writing-style";
+import { needsRenewal } from "./review-status";
 import { createManagedOutlookSubscription } from "@/utils/outlook/subscription-manager";
 import { createEmailProvider } from "@/utils/email/provider";
 import prisma from "@/utils/prisma";
@@ -38,6 +39,8 @@ export async function reconcileOutlookAccount(
     select: {
       id: true,
       email: true,
+      watchEmailsExpirationDate: true,
+      watchEmailsSubscriptionId: true,
       account: { select: { provider: true, disconnectedAt: true } },
     },
   });
@@ -61,9 +64,14 @@ export async function reconcileOutlookAccount(
   let more = false;
   try {
     const maintenance = await redis.get<{ lastRenewedAt: string }>(renewalKey);
+    const checked = Date.parse(maintenance?.lastRenewedAt ?? "");
+    const expiry = account.watchEmailsExpirationDate?.getTime();
     if (
-      !maintenance ||
-      Date.now() - Date.parse(maintenance.lastRenewedAt) >= 6 * 60 * 60_000
+      !account.watchEmailsSubscriptionId ||
+      needsRenewal(expiry, Date.now()) ||
+      !Number.isFinite(checked) ||
+      checked > Date.now() + 60_000 ||
+      Date.now() - checked >= 6 * 60 * 60_000
     ) {
       const renewed = await createManagedOutlookSubscription({
         emailAccountId,
