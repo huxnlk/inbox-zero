@@ -1554,6 +1554,7 @@ msgstr "tümü"
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/SenderPanel.tsx
 #: app/(app)/[emailAccountId]/mail/MailShell.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/illustrations/SplitInboxIllustration.tsx
 #: components/DatePickerWithRange.tsx
 msgid "All"
@@ -2141,6 +2142,7 @@ msgstr "Ek önizlemesi"
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeAttachmentList.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: components/SideNav.tsx
 msgid "Attachments"
 msgstr "Ekler"
@@ -4611,6 +4613,10 @@ msgstr "Teslimat hedefi"
 msgid "Delivery options"
 msgstr "Teslimat seçenekleri"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Delivery unconfirmed"
+msgstr "Teslimat doğrulanmadı"
+
 #: components/ai-elements/tool.tsx
 msgid "Denied"
 msgstr "Reddedildi"
@@ -5719,6 +5725,10 @@ msgstr "Hazır metin güncellenirken hata oluştu"
 msgid "Error: {error}"
 msgstr "Hata: {error}"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Errors"
+msgstr "Hatalar"
+
 #: utils/automation-jobs/defaults.ts
 msgid "Evening"
 msgstr "Akşam"
@@ -5850,6 +5860,7 @@ msgstr "Seçimi yukarı doğru genişlet"
 msgid "Extra Content"
 msgstr "Ek içerik"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/meetings/recording-status.ts
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 #: components/BulkArchiveCards.tsx
@@ -6470,6 +6481,10 @@ msgstr "İlet: {to}"
 #: components/assistant-chat/tools.tsx
 msgid "Forwarded to {recipient}"
 msgstr "İletildi: {recipient}"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Forwards"
+msgstr "İletilenler"
 
 #. placeholder {0}: fetchedSignatures.length
 #: app/(app)/[emailAccountId]/assistant/settings/PersonalSignatureSetting.tsx
@@ -8142,6 +8157,10 @@ msgstr "Geçen hafta"
 msgid "Last year"
 msgstr "Geçen yıl"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Later sent mail"
+msgstr "Daha sonra gönderilen posta"
+
 #: hooks/useCommandPaletteCommands.ts
 msgid "Layout, tabs and bundles"
 msgstr "Düzen, sekmeler ve paketler"
@@ -8195,6 +8214,10 @@ msgstr "Öğrenilen desenler, yapay zekanın e-posta geçmişinizden öğrendiğ
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 msgid "Learned patterns aren't available for this rule type."
 msgstr "Öğrenilen desenler bu kural türü için kullanılamıyor."
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Learning"
+msgstr "Öğrenme"
 
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
@@ -8338,6 +8361,7 @@ msgid "Loader"
 msgstr "Yükleyici"
 
 #: app/(app)/[emailAccountId]/mail/MailReaderPane.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Loading"
 msgstr "Yükleniyor"
 
@@ -8448,6 +8472,11 @@ msgstr "E-posta kurulumu"
 #: app/(app)/[emailAccountId]/compose/useComposeDraft.ts
 msgid "Mailbox draft creation could not be confirmed. Check Drafts in Gmail or Outlook; your message is still saved on this device."
 msgstr "Posta kutusunda taslak oluşturma doğrulanamadı. Gmail veya Outlook'taki Taslaklar'ı kontrol edin; mesajınız bu cihazda hâlâ kayıtlı."
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+#: components/SideNav.tsx
+msgid "Mailbox review"
+msgstr "Posta kutusu incelemesi"
 
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 msgid "Make sure your Drive connection contains PDF files or folders."
@@ -8854,6 +8883,10 @@ msgstr "Minimum bildirim süresi 0 saat veya daha fazla olmalıdır."
 #: app/(app)/[emailAccountId]/briefs/TimeDurationSetting.tsx
 msgid "minutes"
 msgstr "dakika"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Missing decisions"
+msgstr "Eksik kararlar"
 
 #: components/assistant-chat/message-part.tsx
 msgid "Missing delete rule confirmation details"
@@ -9525,6 +9558,10 @@ msgstr "Alıcı yok"
 msgid "No response time data available for this period."
 msgstr "Bu dönem için yanıt süresi verisi yok."
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "No results"
+msgstr "Sonuç yok"
+
 #: components/CommandK.tsx
 msgid "No results found."
 msgstr "Sonuç bulunamadı."
@@ -10082,6 +10119,10 @@ msgstr "Diğer"
 msgid "Other category"
 msgstr "Diğer kategori"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Other copy found"
+msgstr "Başka kopya bulundu"
+
 #: app/(app)/[emailAccountId]/cold-email-blocker/TestRules.tsx
 msgid "Our AI determined this is not a cold email!"
 msgstr "Yapay zekamız bunun soğuk e-posta olmadığını belirledi!"
@@ -10101,6 +10142,10 @@ msgstr "Yapay zeka asistanı yerleşik e-posta uygulamamız."
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Outreach"
 msgstr "Tanıtım"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Outside Inbox"
+msgstr "Gelen kutusu dışında"
 
 #: app/(app)/organization/[organizationId]/Members.tsx
 msgid "Owner"
@@ -10482,6 +10527,10 @@ msgstr "Birincil"
 #: app/(app)/[emailAccountId]/mail/ThreadActionsMenu.tsx
 msgid "Print"
 msgstr "Yazdır"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Priority"
+msgstr "Öncelik"
 
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Probably Safe"
@@ -10871,6 +10920,10 @@ msgstr "Tavsiye bağlantısı panoya kopyalandı!"
 msgid "Referral signature setting updated!"
 msgstr "Tavsiye imzası ayarı güncellendi!"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Refresh"
+msgstr "Yenile"
+
 #: app/(app)/shared/[conversationId]/SharedConversationReader.tsx
 msgid "Refresh email"
 msgstr "E-postayı yenile"
@@ -11032,6 +11085,10 @@ msgstr "Sohbeti yeniden adlandır"
 #: components/PremiumCard.tsx
 msgid "Renew your subscription to continue"
 msgstr "Devam etmek için aboneliğinizi yenileyin"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Repeated forward"
+msgstr "Tekrar iletildi"
 
 #: components/assistant-chat/tools.tsx
 msgid "Replied to {recipient}"
@@ -11231,6 +11288,10 @@ msgstr "Göndermeyi tekrar dene"
 msgid "Reuse saved replies in drafts by typing / followed by a shortcut."
 msgstr "/ yazıp ardından bir kısayol girerek kayıtlı yanıtları taslaklarda yeniden kullanın."
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review"
+msgstr "İncele"
+
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Review any emails from questions@pr.com and see if any are about finance. If so, draft a friendly reply that answers the question"
 msgstr "questions@pr.com adresinden gelen e-postaları inceleyin ve finansla ilgili olan var mı bakın. Varsa soruyu yanıtlayan samimi bir yanıt taslağı hazırlayın"
@@ -11242,6 +11303,10 @@ msgstr "Etkinleştirmeden önce inceleyin"
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Review Recommended"
 msgstr "İnceleme önerilir"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review suggestions only. Opening a conversation takes you to Mail."
+msgstr "Yalnızca önerilerdir. Görüşmeler Posta bölümünde açılır."
 
 #: app/(app)/[emailAccountId]/settings/ApiKeysCreateForm.tsx
 msgid "Revoke"
@@ -11546,6 +11611,7 @@ msgstr "Zamanlanıyor: {sendAt}…"
 
 #: app/(app)/[emailAccountId]/mail/MailSearchFilters.tsx
 #: app/(app)/[emailAccountId]/mail/OutlookSearchFilters.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/StepHowYouHeard.tsx
 #: lib/shortcuts/registry.ts
 msgid "Search"
@@ -12269,6 +12335,10 @@ msgstr "Kısa / genişletilmiş önizleme metni"
 msgid "Shortcut"
 msgstr "Kısayol"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Shortlist"
+msgstr "Seçilenler"
+
 #: app/(app)/[emailAccountId]/onboarding/StepDraft.tsx
 msgid "Should we draft replies for you?"
 msgstr "Sizin için yanıt taslakları hazırlayalım mı?"
@@ -12308,6 +12378,7 @@ msgid "Show matched emails in your digest summary."
 msgstr "Eşleşen e-postaları özet bölümünüzde gösterin."
 
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Show more"
 msgstr "Daha fazla göster"
 
@@ -12859,6 +12930,7 @@ msgstr "Görev"
 msgid "Teach me how to handle your incoming emails for you"
 msgstr "Gelen e-postalarınızı sizin yerinize nasıl yöneteceğimi bana öğretin"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/settings/SettingsContent.tsx
 msgid "Team"
 msgstr "Ekip"
@@ -13656,6 +13728,7 @@ msgstr "Farklı bir filtre veya tarih aralığı deneyin."
 
 #: app/(app)/[emailAccountId]/mail/SenderContextPanel.tsx
 #: app/(app)/[emailAccountId]/mail/ThreadReader.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Try again"
 msgstr "Tekrar dene"
 
@@ -13775,6 +13848,7 @@ msgid "Unarchived"
 msgstr "Arşivden çıkarıldı"
 
 #: app/(app)/[emailAccountId]/calendars/WeeklyHoursEditor.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Unavailable"
 msgstr "Kullanılamıyor"
 
@@ -13854,6 +13928,7 @@ msgid "Unmute"
 msgstr "Sesi aç"
 
 #: app/(app)/[emailAccountId]/mail/NewSplitDialog.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/stats/EmailsToIncludeFilter.tsx
 #: app/(app)/[emailAccountId]/stats/MainStatChart.tsx
 #: app/(app)/shared/activity/ConversationActivity.tsx

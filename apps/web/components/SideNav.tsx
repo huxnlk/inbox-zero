@@ -106,6 +106,16 @@ export const useNavigation = () => {
         href: prefixPath(currentEmailAccountId, "/assistant"),
         icon: MessageSquareIcon,
       },
+      ...(isMicrosoftProvider(provider)
+        ? [
+            {
+              name: "Mailbox review",
+              label: msg`Mailbox review`,
+              href: prefixPath(currentEmailAccountId, "/mailbox-review"),
+              icon: InboxIcon,
+            },
+          ]
+        : []),
       {
         name: "Rules",
         label: msg`Rules`,
@@ -129,7 +139,7 @@ export const useNavigation = () => {
           ]
         : []),
     ],
-    [currentEmailAccountId, showMeetingRecorder],
+    [currentEmailAccountId, showMeetingRecorder, provider],
   );
 
   const cleanupItems: NavItem[] = useMemo(

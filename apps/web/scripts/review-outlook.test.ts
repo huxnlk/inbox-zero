@@ -21,6 +21,7 @@ vi.mock("@/utils/outlook/oauth", () => ({ fetchMicrosoftGraph: mock.graph }));
 const args = ["user@example.org", "user", "response"];
 const owner = { id: "user", mail: args[0] };
 const row = {
+  subject: "Private subject",
   id: "m",
   conversationId: "c",
   parentFolderId: "elsewhere",
@@ -118,4 +119,13 @@ it("retains delivery errors during restart replay", async () => {
     { message: "m", state: "failed", repeat: false },
   ]);
   expect((await collect(args)).errors).toEqual(first.errors);
+});
+it("projects subjects only into the authenticated review", async () => {
+  expect(JSON.stringify(await collect(args))).not.toContain(row.subject);
+  const result = await collect(args, { id: "local", userId: "owner" });
+  expect(result.entries.m).toMatchObject({ subject: row.subject, thread: "c" });
+  expect(mock.owner.mock.calls.at(-1)?.[0].where).toMatchObject({
+    id: "local",
+    userId: "owner",
+  });
 });

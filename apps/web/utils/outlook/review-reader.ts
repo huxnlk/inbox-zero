@@ -6,6 +6,7 @@ const page = z.object({
   value: z.array(
     z.object({
       id: z.string().min(1),
+      subject: z.string().nullish(),
       conversationId: z.string().min(1),
       internetMessageId: z.string().nullish(),
       parentFolderId: z.string().min(1),
@@ -37,6 +38,7 @@ export async function readWindow({
   start,
   now,
   respondCategory,
+  entries,
 }: {
   get: (path: string) => Promise<unknown>;
   account: string;
@@ -44,6 +46,10 @@ export async function readWindow({
   start: number;
   now: number;
   respondCategory: string;
+  entries?: Record<
+    string,
+    { subject: string; thread: string; at: number; read: boolean }
+  >;
 }) {
   const verify = async () => {
     const p = z
@@ -73,6 +79,7 @@ export async function readWindow({
   const items: Item[] = [];
   const query = new URLSearchParams({
     $select:
+      (entries ? "subject," : "") +
       "id,conversationId,internetMessageId,parentFolderId,receivedDateTime,isDraft,flag,importance,categories,hasAttachments,isRead,toRecipients,ccRecipients,bccRecipients,from",
     $filter: `receivedDateTime ge ${new Date(start).toISOString()} and receivedDateTime lt ${new Date(now).toISOString()}`,
     $orderby: "receivedDateTime desc",
@@ -88,6 +95,13 @@ export async function readWindow({
           m.from?.emailAddress.address.toLowerCase() === account)
       )
         continue;
+      if (entries)
+        entries[m.id] = {
+          subject: m.subject ?? "",
+          thread: m.conversationId,
+          at: Date.parse(m.receivedDateTime),
+          read: m.isRead,
+        };
       const due = m.flag.dueDateTime;
       const utc =
         due?.timeZone === "UTC"

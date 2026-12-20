@@ -16,3 +16,17 @@ The rolling start is the later of 30 days ago and creation of the oldest current
 - `errors` includes historical error and applying records beyond the mail window. Health reports historical error counts separately from recent incidents. They are not proof of unresolved work.
 
 Run the reader, mailbox-review, review-outlook and automation-health unit suites before staging. Exercise authorization expiry, paging, restart, subscription renewal and isolated restore before operational use. Reverting the code removes the command and additive diagnostics. There are no migrations.
+
+## In-app Microsoft review
+
+Open Mailbox review from the Microsoft account sidebar. The signed-in account and the requested scope must match. The server gets the address and provider identity from the authenticated account. The review fetches subject metadata for links to Mail. Opening a conversation uses normal Mail behaviour. The review has no mutation controls. A failed refresh hides stale results. Review output is private. Do not cache it in shared infrastructure.
+
+The default protected category is `Follow up`. A private account profile may override it with `respondCategory`. Forward status remains unconfirmed without a verified receipt. Learning shows repeated evidence for a person to inspect. No rule is published automatically.
+
+## Optional Outlook draft profile
+
+Keep `OUTLOOK_DRAFT_PROFILE_FILE` unset until isolated acceptance. Point it at a private read-only JSON file outside the checkout available to both web and worker. Match `accountId`, `objectId` and `address` exactly to the account, Microsoft identity and primary address. Provide trusted `instructions`, CSS `style`, optional `avoid` substrings and distinct `new` and `reply` objects. Each contains trusted HTML with an outer Signature id, a unique `cid` referenced by the HTML and a base64 PNG in `png`. Forwards use the short reply signature. Never put real profile data in source or diagnostic output.
+
+Verify saved copies in a disposable staging mailbox. Check logo rendering, quoted history, attachments, subject, all recipients, unread state and edits from a second client. Native reply creation and attachment updates are separate calls. A failure may leave a partial draft. Inspect Drafts before retrying. An unrecognised existing draft requires manual review. The composer may show the signature only after saving. Style guidance does not guarantee correct facts or approval to send.
+
+Rollback by removing the profile setting from both processes and reverting the review change. Inspect any existing managed drafts before another edit. No database migration or mailbox cleanup is required by this feature.

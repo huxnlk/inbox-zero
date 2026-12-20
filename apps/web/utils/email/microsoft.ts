@@ -1,4 +1,8 @@
 import type { ProviderMailboxSearch } from "@/utils/email/types";
+import { draftProfile } from "@/utils/outlook/draft-profile";
+import { managedDraft } from "@/utils/outlook/managed-draft";
+import { renderReplyBodyHtml } from "@/utils/email/reply-body-html";
+import { buildReplyQuote } from "@/utils/email/reply-quote";
 import type { LocalMailSyncRequest } from "@/utils/actions/local-mail-sync.validation";
 import type { LocalMailSyncResponse } from "@/utils/email/local-mail-sync-types";
 import {
@@ -46,6 +50,7 @@ import { getLatestNonDraftMessage } from "@/utils/email/latest-message";
 import { getMessageTimestamp } from "@/utils/email/message-timestamp";
 import {
   draftEmail,
+  addAttachmentsToDraft,
   forwardEmail,
   replyToEmail,
   sendEmailWithPlainText,
@@ -164,9 +169,15 @@ export class OutlookProvider implements EmailProvider {
   readonly name = "microsoft";
   readonly localMailSyncStrategy = "folder-delta";
   private readonly client: OutlookClient;
+  private readonly profileAccountId?: string;
   private readonly logger: Logger;
 
-  constructor(client: OutlookClient, logger?: Logger) {
+  constructor(
+    client: OutlookClient,
+    logger?: Logger,
+    profileAccountId?: string,
+  ) {
+    this.profileAccountId = profileAccountId;
     this.client = client;
     this.logger = (logger || createScopedLogger("outlook-provider")).with({
       provider: "microsoft",
@@ -752,6 +763,15 @@ export class OutlookProvider implements EmailProvider {
         : {}),
     };
 
+    const profile = draftProfile(this.profileAccountId);
+    if (profile)
+      return managedDraft(this.client, profile, {
+        html: params.messageHtml,
+        subject: params.subject,
+        reply: params.replyToMessageId,
+        forward: params.forwardedMessageId,
+        recipients,
+      });
     // Replies thread through createReply. A forward is drafted from the
     // forwarded message so it keeps its conversation and files.
     let sourceAction: string | undefined;
@@ -832,6 +852,18 @@ export class OutlookProvider implements EmailProvider {
       body.ccRecipients = toGraphRecipients(params.cc, this.logger);
     if (params.bcc !== undefined)
       body.bccRecipients = toGraphRecipients(params.bcc, this.logger);
+
+    const profile = draftProfile(this.profileAccountId);
+    if (profile) {
+      const { toRecipients, ccRecipients, bccRecipients } = body;
+      await managedDraft(this.client, profile, {
+        edit: { id: draftId, version: draft.version },
+        subject: params.subject,
+        html: params.messageHtml,
+        recipients: { toRecipients, ccRecipients, bccRecipients },
+      });
+      return;
+    }
 
     await withMicrosoftGraphWriteRetry(
       () =>
@@ -928,6 +960,42 @@ export class OutlookProvider implements EmailProvider {
       return { draftId: "" };
     }
 
+    const profile = draftProfile(this.profileAccountId);
+    if (profile) {
+      if (userEmail.toLowerCase() !== profile.address.toLowerCase())
+        throw new Error("Unexpected draft sender");
+      const quote = buildReplyQuote({ message: email });
+      const html =
+        renderReplyBodyHtml(args.content) +
+        "<blockquote>" +
+        quote.quotedHeaderHtml +
+        "<br>" +
+        quote.quotedContentHtml +
+        "</blockquote>";
+      const draft = await managedDraft(this.client, profile, {
+        html,
+        reply: email.id,
+        recipients: {
+          ...(args.to
+            ? { toRecipients: toGraphRecipients(args.to, this.logger) }
+            : {}),
+          ...(args.cc
+            ? { ccRecipients: toGraphRecipients(args.cc, this.logger) }
+            : {}),
+          ...(args.bcc
+            ? { bccRecipients: toGraphRecipients(args.bcc, this.logger) }
+            : {}),
+        },
+      });
+      if (args.attachments?.length)
+        await addAttachmentsToDraft({
+          client: this.client,
+          draftId: draft.id,
+          attachments: args.attachments,
+          logger: this.logger,
+        });
+      return { draftId: draft.id };
+    }
     this.logger.info("Creating Outlook draft", {
       hasExecutedRule: Boolean(executedRule),
       contentLength: args.content?.length,
@@ -2655,10 +2723,7 @@ export class OutlookProvider implements EmailProvider {
     });
   }
 
-  async moveMessagesToFolder(
-    messageIds: string[],
-    destinationId: string,
-  ) {
+  async moveMessagesToFolder(messageIds: string[], destinationId: string) {
     await mapWithConcurrency([...new Set(messageIds)], 4, async (messageId) => {
       try {
         await withMicrosoftGraphWriteRetry(

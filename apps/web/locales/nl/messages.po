@@ -1554,6 +1554,7 @@ msgstr "alle"
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/SenderPanel.tsx
 #: app/(app)/[emailAccountId]/mail/MailShell.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/illustrations/SplitInboxIllustration.tsx
 #: components/DatePickerWithRange.tsx
 msgid "All"
@@ -2141,6 +2142,7 @@ msgstr "Voorbeeld van bijlage"
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 #: app/(app)/[emailAccountId]/assistant/ActionSteps.tsx
 #: app/(app)/[emailAccountId]/compose/ComposeAttachmentList.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: components/SideNav.tsx
 msgid "Attachments"
 msgstr "Bijlagen"
@@ -4611,6 +4613,10 @@ msgstr "Bezorgbestemming"
 msgid "Delivery options"
 msgstr "Bezorgopties"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Delivery unconfirmed"
+msgstr "Bezorging onbevestigd"
+
 #: components/ai-elements/tool.tsx
 msgid "Denied"
 msgstr "Geweigerd"
@@ -5719,6 +5725,10 @@ msgstr "Fout bij het bijwerken van het fragment"
 msgid "Error: {error}"
 msgstr "Fout: {error}"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Errors"
+msgstr "Fouten"
+
 #: utils/automation-jobs/defaults.ts
 msgid "Evening"
 msgstr "Avond"
@@ -5850,6 +5860,7 @@ msgstr "Selectie naar boven uitbreiden"
 msgid "Extra Content"
 msgstr "Extra inhoud"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/meetings/recording-status.ts
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 #: components/BulkArchiveCards.tsx
@@ -6470,6 +6481,10 @@ msgstr "Doorsturen naar {to}"
 #: components/assistant-chat/tools.tsx
 msgid "Forwarded to {recipient}"
 msgstr "Doorgestuurd naar {recipient}"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Forwards"
+msgstr "Doorgestuurde berichten"
 
 #. placeholder {0}: fetchedSignatures.length
 #: app/(app)/[emailAccountId]/assistant/settings/PersonalSignatureSetting.tsx
@@ -8142,6 +8157,10 @@ msgstr "Afgelopen week"
 msgid "Last year"
 msgstr "Afgelopen jaar"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Later sent mail"
+msgstr "Later verzonden e-mail"
+
 #: hooks/useCommandPaletteCommands.ts
 msgid "Layout, tabs and bundles"
 msgstr "Indeling, tabbladen en bundels"
@@ -8195,6 +8214,10 @@ msgstr "Geleerde patronen zijn patronen die de AI uit je e-mailgeschiedenis heef
 #: app/(app)/[emailAccountId]/assistant/RuleForm.tsx
 msgid "Learned patterns aren't available for this rule type."
 msgstr "Geleerde patronen zijn niet beschikbaar voor dit regeltype."
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Learning"
+msgstr "Leerproces"
 
 #: app/(app)/[emailAccountId]/settings/ModelSection.tsx
 msgid "Leave blank to keep the current key"
@@ -8338,6 +8361,7 @@ msgid "Loader"
 msgstr "Laden"
 
 #: app/(app)/[emailAccountId]/mail/MailReaderPane.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Loading"
 msgstr "Laden"
 
@@ -8448,6 +8472,11 @@ msgstr "E-mail instellen"
 #: app/(app)/[emailAccountId]/compose/useComposeDraft.ts
 msgid "Mailbox draft creation could not be confirmed. Check Drafts in Gmail or Outlook; your message is still saved on this device."
 msgstr "Het aanmaken van het concept in de mailbox kon niet worden bevestigd. Controleer Concepten in Gmail of Outlook; je bericht staat nog op dit apparaat."
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+#: components/SideNav.tsx
+msgid "Mailbox review"
+msgstr "Postvak controleren"
 
 #: app/(app)/[emailAccountId]/assistant/ActionAttachmentsField.tsx
 msgid "Make sure your Drive connection contains PDF files or folders."
@@ -8854,6 +8883,10 @@ msgstr "De minimale aanlooptijd moet 0 uur of meer zijn."
 #: app/(app)/[emailAccountId]/briefs/TimeDurationSetting.tsx
 msgid "minutes"
 msgstr "minuten"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Missing decisions"
+msgstr "Ontbrekende beslissingen"
 
 #: components/assistant-chat/message-part.tsx
 msgid "Missing delete rule confirmation details"
@@ -9525,6 +9558,10 @@ msgstr "Geen ontvanger"
 msgid "No response time data available for this period."
 msgstr "Geen reactietijdgegevens beschikbaar voor deze periode."
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "No results"
+msgstr "Geen resultaten"
+
 #: components/CommandK.tsx
 msgid "No results found."
 msgstr "Geen resultaten gevonden."
@@ -10082,6 +10119,10 @@ msgstr "Overig"
 msgid "Other category"
 msgstr "Andere categorie"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Other copy found"
+msgstr "Andere kopie gevonden"
+
 #: app/(app)/[emailAccountId]/cold-email-blocker/TestRules.tsx
 msgid "Our AI determined this is not a cold email!"
 msgstr "Onze AI heeft vastgesteld dat dit geen koude e-mail is!"
@@ -10101,6 +10142,10 @@ msgstr "Onze e-mailapp met ingebouwde AI-assistent."
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Outreach"
 msgstr "Outreach"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Outside Inbox"
+msgstr "Buiten Postvak IN"
 
 #: app/(app)/organization/[organizationId]/Members.tsx
 msgid "Owner"
@@ -10482,6 +10527,10 @@ msgstr "Primair"
 #: app/(app)/[emailAccountId]/mail/ThreadActionsMenu.tsx
 msgid "Print"
 msgstr "Afdrukken"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Priority"
+msgstr "Prioriteit"
 
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Probably Safe"
@@ -10871,6 +10920,10 @@ msgstr "Verwijzingslink gekopieerd naar het klembord!"
 msgid "Referral signature setting updated!"
 msgstr "Instelling voor verwijzingshandtekening bijgewerkt!"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Refresh"
+msgstr "Vernieuwen"
+
 #: app/(app)/shared/[conversationId]/SharedConversationReader.tsx
 msgid "Refresh email"
 msgstr "E-mail vernieuwen"
@@ -11032,6 +11085,10 @@ msgstr "Chat hernoemen"
 #: components/PremiumCard.tsx
 msgid "Renew your subscription to continue"
 msgstr "Verleng je abonnement om door te gaan"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Repeated forward"
+msgstr "Opnieuw doorgestuurd"
 
 #: components/assistant-chat/tools.tsx
 msgid "Replied to {recipient}"
@@ -11231,6 +11288,10 @@ msgstr "Verzenden opnieuw proberen"
 msgid "Reuse saved replies in drafts by typing / followed by a shortcut."
 msgstr "Hergebruik opgeslagen antwoorden in concepten door / te typen, gevolgd door een sneltoets."
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review"
+msgstr "Controleren"
+
 #: app/(app)/[emailAccountId]/assistant/examples.ts
 msgid "Review any emails from questions@pr.com and see if any are about finance. If so, draft a friendly reply that answers the question"
 msgstr "Bekijk alle e-mails van questions@pr.com en kijk of er iets over financiën bij zit. Zo ja, schrijf dan een vriendelijk antwoord op de vraag"
@@ -11242,6 +11303,10 @@ msgstr "Controleer voordat je activeert"
 #: app/(app)/[emailAccountId]/quick-bulk-archive/BulkArchiveTab.tsx
 msgid "Review Recommended"
 msgstr "Controle aanbevolen"
+
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Review suggestions only. Opening a conversation takes you to Mail."
+msgstr "Alleen suggesties. Gesprekken worden geopend in Mail."
 
 #: app/(app)/[emailAccountId]/settings/ApiKeysCreateForm.tsx
 msgid "Revoke"
@@ -11546,6 +11611,7 @@ msgstr "Plannen voor {sendAt}…"
 
 #: app/(app)/[emailAccountId]/mail/MailSearchFilters.tsx
 #: app/(app)/[emailAccountId]/mail/OutlookSearchFilters.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/onboarding/StepHowYouHeard.tsx
 #: lib/shortcuts/registry.ts
 msgid "Search"
@@ -12269,6 +12335,10 @@ msgstr "Korte / uitgebreide voorbeeldtekst"
 msgid "Shortcut"
 msgstr "Sneltoets"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
+msgid "Shortlist"
+msgstr "Selectie"
+
 #: app/(app)/[emailAccountId]/onboarding/StepDraft.tsx
 msgid "Should we draft replies for you?"
 msgstr "Moeten we antwoorden voor je opstellen?"
@@ -12308,6 +12378,7 @@ msgid "Show matched emails in your digest summary."
 msgstr "Toon gevonden e-mails in je samenvatting."
 
 #: app/(app)/[emailAccountId]/bulk-unsubscribe/BulkUnsubscribeSection.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Show more"
 msgstr "Meer tonen"
 
@@ -12859,6 +12930,7 @@ msgstr "Taak"
 msgid "Teach me how to handle your incoming emails for you"
 msgstr "Leer me hoe ik je binnenkomende e-mails voor je afhandel"
 
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/settings/SettingsContent.tsx
 msgid "Team"
 msgstr "Team"
@@ -13656,6 +13728,7 @@ msgstr "Probeer een ander filter of een ander datumbereik."
 
 #: app/(app)/[emailAccountId]/mail/SenderContextPanel.tsx
 #: app/(app)/[emailAccountId]/mail/ThreadReader.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Try again"
 msgstr "Opnieuw proberen"
 
@@ -13775,6 +13848,7 @@ msgid "Unarchived"
 msgstr "Uit archief gehaald"
 
 #: app/(app)/[emailAccountId]/calendars/WeeklyHoursEditor.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 msgid "Unavailable"
 msgstr "Niet beschikbaar"
 
@@ -13854,6 +13928,7 @@ msgid "Unmute"
 msgstr "Dempen opheffen"
 
 #: app/(app)/[emailAccountId]/mail/NewSplitDialog.tsx
+#: app/(app)/[emailAccountId]/mailbox-review/page.tsx
 #: app/(app)/[emailAccountId]/stats/EmailsToIncludeFilter.tsx
 #: app/(app)/[emailAccountId]/stats/MainStatChart.tsx
 #: app/(app)/shared/activity/ConversationActivity.tsx
